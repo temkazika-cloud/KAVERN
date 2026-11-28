@@ -90,7 +90,7 @@ internal object MemoryEngine {
         val phrase = canonical(query)
         val questionText = canonical(entry.question)
         val phraseBonus = if (phrase.length >= 5 && questionText.contains(phrase)) 8 else 0
-        val sourceBonus = if (entry.source.equals("explicit", ignoreCase = true)) 3 else 0
+        val sourceBonus = if (entry.source.equals("explicit", ignoreCase = true) || entry.source.equals("user_approved", ignoreCase = true)) 3 else 0
         return matchedQuestion * 5 + matchedAnswer + coverage * 2 + phraseBonus + sourceBonus
     }
 
