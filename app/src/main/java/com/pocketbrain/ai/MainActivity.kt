@@ -77,6 +77,7 @@ class MainActivity : Activity() {
     @Volatile private var operationCancelled = false
     @Volatile private var activeNetworkConnection: HttpURLConnection? = null
     private var busy = false
+    private var activeChatId: String = ""
     private var onlineSearchEnabled = false
     private var reasoningEffort = ReasoningEffort.MEDIUM
     private var lastSuccessfulQuestion: String? = null
@@ -87,6 +88,12 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         database = BrainDatabase(this)
+        val chatPreferences = getSharedPreferences(PREFERENCES, MODE_PRIVATE)
+        val savedChatId = chatPreferences.getString(KEY_ACTIVE_CHAT, null)
+        activeChatId = savedChatId?.takeIf { database.hasChatSession(it) }
+            ?: database.recentChats(1).firstOrNull()?.id
+            ?: database.createChat().id
+        chatPreferences.edit().putString(KEY_ACTIVE_CHAT, activeChatId).apply()
         engine = BrainEngine(database)
         onlineAgents = OnlineAgentSwarm(this)
         reasoningEffort = ReasoningEffort.fromStorage(
@@ -100,7 +107,7 @@ class MainActivity : Activity() {
         buildInterface()
         initializeSpeech()
         status.text = "ГОТОВ • ${runtimeProfile.name} • ${recommendedModel.displayName}"
-        appendMessage("KAVERN", "Готов к работе. Напиши, что нужно сделать.")
+        restoreActiveChat()
         restoreSelectedModel()
     }
 
@@ -561,11 +568,51 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun restoreActiveChat() {
+        loadChat(activeChatId)
+    }
+
+    private fun openChat(session: ChatSession) {
+        if (busy) {
+            appendMessage("KAVERN", "Сначала дождись завершения или останови текущий запрос.")
+            return
+        }
+        activeChatId = session.id
+        getSharedPreferences(PREFERENCES, MODE_PRIVATE).edit()
+            .putString(KEY_ACTIVE_CHAT, activeChatId)
+            .apply()
+        loadChat(activeChatId)
+    }
+
+    private fun loadChat(chatId: String) {
+        activityScope.launch {
+            val turns = withContext(Dispatchers.IO) { database.chatMessages(chatId, 100) }
+            if (destroyed || activeChatId != chatId) return@launch
+            chatContent.removeAllViews()
+            transcriptChars = 0
+            lastSuccessfulQuestion = turns.lastOrNull()?.question
+            lastSuccessfulAnswer = turns.lastOrNull()?.answer
+            lastSuccessfulSearchEnabled = false
+            turns.forEach { turn ->
+                appendMessage("Ты", turn.question)
+                appendMessage("KAVERN", turn.answer)
+            }
+            if (turns.isEmpty()) appendMessage("KAVERN", "Новый чат. Чем могу помочь?")
+            regenerateButton.isEnabled = lastSuccessfulQuestion != null
+            copyButton.isEnabled = lastSuccessfulAnswer != null
+            speechButton.isEnabled = speechReady && lastSuccessfulAnswer != null
+        }
+    }
+
     private fun startNewChat() {
         if (busy) {
             appendMessage("KAVERN", "Сначала дождись завершения или останови текущий запрос.")
             return
         }
+        activeChatId = database.createChat().id
+        getSharedPreferences(PREFERENCES, MODE_PRIVATE).edit()
+            .putString(KEY_ACTIVE_CHAT, activeChatId)
+            .apply()
         chatContent.removeAllViews()
         transcriptChars = 0
         pendingImageLabel = null
@@ -676,33 +723,23 @@ class MainActivity : Activity() {
 
     private fun showConversationHistory() {
         activityScope.launch {
-            val entries = withContext(Dispatchers.IO) { database.recentConversations(20) }
+            val chats = withContext(Dispatchers.IO) { database.recentChats(30) }
             if (destroyed) return@launch
-            if (entries.isEmpty()) {
+            if (chats.isEmpty()) {
                 AlertDialog.Builder(this@MainActivity)
-                    .setTitle("История диалогов")
-                    .setMessage("Сохранённых диалогов пока нет.")
+                    .setTitle("История чатов")
+                    .setMessage("Сохранённых чатов пока нет.")
                     .setPositiveButton("ЗАКРЫТЬ", null)
                     .show()
                 return@launch
             }
-            val labels = entries.mapIndexed { index, entry ->
-                (index + 1).toString() + ". " + entry.first.replace("\n", " ").take(72)
+            val labels = chats.mapIndexed { index, chat ->
+                (index + 1).toString() + ". " + chat.title.take(48) +
+                    "  •  " + chat.messageCount + " сообщ."
             }
             AlertDialog.Builder(this@MainActivity)
-                .setTitle("История диалогов • " + entries.size)
-                .setItems(labels.toTypedArray()) { _, index ->
-                    val (question, answer) = entries[index]
-                    AlertDialog.Builder(this@MainActivity)
-                        .setTitle("Диалог")
-                        .setMessage("Ты:\n$question\n\nKAVERN:\n$answer")
-                        .setPositiveButton("КОПИРОВАТЬ ОТВЕТ") { _, _ ->
-                            val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
-                            clipboard.setPrimaryClip(ClipData.newPlainText("KAVERN", answer))
-                        }
-                        .setNegativeButton("ЗАКРЫТЬ", null)
-                        .show()
-                }
+                .setTitle("История чатов • " + chats.size)
+                .setItems(labels.toTypedArray()) { _, index -> openChat(chats[index]) }
                 .setNegativeButton("ЗАКРЫТЬ", null)
                 .show()
         }
@@ -711,45 +748,133 @@ class MainActivity : Activity() {
     private fun showMemory() {
         activityScope.launch {
             val snapshot = withContext(Dispatchers.IO) {
-                database.recentMemoryContext(12) to database.memoryCount()
+                database.recentMemories(50) to database.memoryCount()
             }
             if (destroyed) return@launch
-            val content = snapshot.first.ifBlank { "Память пока пуста." }
-            AlertDialog.Builder(this@MainActivity)
-                .setTitle("Долговременная память • " + snapshot.second + " записей")
-                .setMessage(
-                    content + "\n\nДанные хранятся в закрытой базе приложения. База не зашифрована отдельно, но Android backup отключён."
-                )
-                .setPositiveButton("ЗАКРЫТЬ", null)
-                .setNeutralButton("УДАЛИТЬ ВСЁ") { _, _ ->
-                    AlertDialog.Builder(this@MainActivity)
-                        .setTitle("Удалить личные данные?")
-                        .setMessage("Будут удалены история диалогов, долговременная память и журналы агентов. Встроенные знания, API-ключи и файлы моделей останутся.")
-                        .setPositiveButton("УДАЛИТЬ") { _, _ ->
-                            activityScope.launch {
-                                try {
-                                    withContext(Dispatchers.IO) { database.clearAllPersonalData() }
-                                    if (!destroyed) {
-                                        chatContent.removeAllViews()
-                                        transcriptChars = 0
-                                        lastSuccessfulQuestion = null
-                                        lastSuccessfulAnswer = null
-                                        lastSuccessfulSearchEnabled = false
-                                        regenerateButton.isEnabled = false
-                                        copyButton.isEnabled = false
-                                        speechButton.isEnabled = false
-                                        appendMessage("KAVERN", "История, память и журналы агентов удалены.")
-                                    }
-                                } catch (error: Exception) {
-                                    if (!destroyed) appendMessage("Ошибка", error.message ?: "Не удалось удалить личные данные.")
+            val entries = snapshot.first
+            val labels = entries.mapIndexed { index, entry ->
+                "${index + 1}. " + entry.question.replace("\n", " ").take(76)
+            }
+            val builder = AlertDialog.Builder(this@MainActivity)
+                .setTitle("Долговременная память • ${snapshot.second} записей")
+                .setNegativeButton("ЗАКРЫТЬ", null)
+            if (entries.isEmpty()) {
+                builder.setMessage("Память пока пуста.")
+            } else {
+                builder.setItems(labels.toTypedArray()) { _, index ->
+                    showMemoryEntry(entries[index])
+                }
+            }
+            builder.setNeutralButton("УДАЛИТЬ ВСЁ") { _, _ ->
+                AlertDialog.Builder(this@MainActivity)
+                    .setTitle("Удалить личные данные?")
+                    .setMessage("Будут удалены история диалогов, долговременная память и журналы агентов. Встроенные знания, API-ключи и файлы моделей останутся.")
+                    .setPositiveButton("УДАЛИТЬ") { _, _ ->
+                        activityScope.launch {
+                            try {
+                                withContext(Dispatchers.IO) { database.clearAllPersonalData() }
+                                if (!destroyed) {
+                                    activeChatId = database.createChat().id
+                                    getSharedPreferences(PREFERENCES, MODE_PRIVATE).edit()
+                                        .putString(KEY_ACTIVE_CHAT, activeChatId)
+                                        .apply()
+                                    chatContent.removeAllViews()
+                                    transcriptChars = 0
+                                    lastSuccessfulQuestion = null
+                                    lastSuccessfulAnswer = null
+                                    lastSuccessfulSearchEnabled = false
+                                    regenerateButton.isEnabled = false
+                                    copyButton.isEnabled = false
+                                    speechButton.isEnabled = false
+                                    appendMessage("KAVERN", "История, память и журналы агентов удалены.")
                                 }
+                            } catch (error: Exception) {
+                                if (!destroyed) appendMessage("Ошибка", error.message ?: "Не удалось удалить личные данные.")
                             }
                         }
-                        .setNegativeButton("ОТМЕНА", null)
-                        .show()
-                }
-                .show()
+                    }
+                    .setNegativeButton("ОТМЕНА", null)
+                    .show()
+            }
+            builder.show()
         }
+    }
+
+    private fun showMemoryEntry(entry: MemoryRecord) {
+        AlertDialog.Builder(this)
+            .setTitle("Воспоминание • ${entry.source}")
+            .setMessage("Факт:\n${entry.question}\n\nОтвет:\n${entry.answer.ifBlank { "—" }}")
+            .setPositiveButton("ЗАКРЫТЬ", null)
+            .setNeutralButton("РЕДАКТИРОВАТЬ") { _, _ -> editMemoryEntry(entry) }
+            .setNegativeButton("УДАЛИТЬ") { _, _ ->
+                AlertDialog.Builder(this)
+                    .setTitle("Удалить запись?")
+                    .setMessage(entry.question)
+                    .setPositiveButton("УДАЛИТЬ") { _, _ ->
+                        activityScope.launch {
+                            val deleted = withContext(Dispatchers.IO) { database.deleteMemory(entry.id) }
+                            if (!destroyed) {
+                                appendMessage("KAVERN", if (deleted) "Воспоминание удалено." else "Запись уже отсутствует.")
+                            }
+                        }
+                    }
+                    .setNegativeButton("ОТМЕНА", null)
+                    .show()
+            }
+            .show()
+    }
+
+    private fun editMemoryEntry(entry: MemoryRecord) {
+        val form = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), dp(8))
+        }
+        val questionInput = EditText(this).apply {
+            setText(entry.question)
+            hint = "Факт / вопрос"
+            minLines = 2
+            maxLines = 4
+        }
+        val answerInput = EditText(this).apply {
+            setText(entry.answer)
+            hint = "Дополнительный ответ"
+            minLines = 3
+            maxLines = 7
+        }
+        form.addView(questionInput, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ))
+        form.addView(answerInput, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ))
+        AlertDialog.Builder(this)
+            .setTitle("Изменить воспоминание")
+            .setView(form)
+            .setPositiveButton("СОХРАНИТЬ", null)
+            .setNegativeButton("ОТМЕНА", null)
+            .create()
+            .also { dialog ->
+                dialog.setOnShowListener {
+                    dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                        val question = questionInput.text.toString().trim()
+                        val answer = answerInput.text.toString()
+                        if (question.isBlank()) {
+                            questionInput.error = "Факт не может быть пустым"
+                            return@setOnClickListener
+                        }
+                        activityScope.launch {
+                            val updated = withContext(Dispatchers.IO) {
+                                database.updateMemory(entry.id, question, answer)
+                            }
+                            if (!destroyed) {
+                                dialog.dismiss()
+                                appendMessage("KAVERN", if (updated) "Воспоминание обновлено." else "Не удалось обновить: запись не найдена.")
+                            }
+                        }
+                    }
+                }
+                dialog.show()
+            }
     }
 
     private fun showReasoningEffortPicker() {
@@ -1354,8 +1479,38 @@ class MainActivity : Activity() {
     private fun sendMessage(searchOverride: Boolean? = null) {
         val question = input.text.toString().trim()
         if (question.isEmpty() || busy) return
+        val chatIdForTurn = activeChatId
         val displayQuestion = question + if (pendingImageLabel != null) "\n\n[Изображение: $pendingImageLabel — локальная текстовая модель пока не умеет анализировать изображения]" else ""
         pendingImageLabel = null
+
+        val forgetPrefixes = listOf("забудь:", "удали из памяти:", "forget:")
+        val forgetPrefix = forgetPrefixes.firstOrNull { question.lowercase().startsWith(it) }
+        if (forgetPrefix != null) {
+            val phrase = question.substring(forgetPrefix.length).trim()
+            appendMessage("Ты", displayQuestion)
+            input.setText("")
+            if (phrase.length < 3) {
+                appendMessage("KAVERN", "Укажи фразу длиной минимум 3 символа. Например: «забудь: мой старый телефон».")
+                return
+            }
+            setBusy(true, "ОЧИСТКА ПАМЯТИ…")
+            activeChatJob = activityScope.launch {
+                try {
+                    val removed = withContext(Dispatchers.IO) { database.forgetMemories(phrase) }
+                    if (!destroyed) appendMessage(
+                        "KAVERN",
+                        if (removed > 0) "Удалено воспоминаний: $removed." else "Не нашёл воспоминаний с этой фразой."
+                    )
+                } catch (error: Exception) {
+                    if (!destroyed && error !is java.util.concurrent.CancellationException) {
+                        appendMessage("Ошибка", error.message ?: "Не удалось изменить память.")
+                    }
+                } finally {
+                    if (!destroyed) setBusy(false)
+                }
+            }.also { job -> job.invokeOnCompletion { if (activeChatJob === job) activeChatJob = null } }
+            return
+        }
 
         val memoryPrefixes = listOf("запомни", "запиши в память", "remember:")
         val memoryPrefix = memoryPrefixes.firstOrNull { question.lowercase().startsWith(it) }
@@ -1396,7 +1551,7 @@ class MainActivity : Activity() {
             copyButton.isEnabled = true
             status.text = "ЛОКАЛЬНАЯ АНКЕТА • ОЖИДАЮ ОТВЕТЫ"
             activityScope.launch(Dispatchers.IO) {
-                runCatching { database.saveConversation(question, intakePrompt) }
+                runCatching { database.saveConversation(question, intakePrompt, chatIdForTurn) }
             }
             appendProjectInterview()
             return
@@ -1419,11 +1574,13 @@ class MainActivity : Activity() {
                         " (use this returned result; don't silently alter it):\\nInput: " +
                         question + "\\nOutput: " + localResult.output
                     val finalLocalAnswer = if (localResult.tool == ToolRouter.Tool.TEXT_UTILS || localResult.tool == ToolRouter.Tool.FILE_DOCUMENT || !engine.hasModel) {
-                        localResult.output
+                        withContext(Dispatchers.IO) {
+                            database.saveConversation(question, localResult.output, chatIdForTurn)
+                            localResult.output
+                        }
                     } else {
-                        withContext(Dispatchers.Default) { engine.answer(question, toolContext, 160) }
+                        withContext(Dispatchers.Default) { engine.answer(question, toolContext, 160, chatIdForTurn) }
                     }
-                    withContext(Dispatchers.IO) { database.saveConversation(question, finalLocalAnswer) }
                     if (!destroyed) {
                         lastSuccessfulQuestion = question
                         lastSuccessfulAnswer = finalLocalAnswer
@@ -1444,7 +1601,7 @@ class MainActivity : Activity() {
                 val webContext = sources.joinToString("\n\n") {
                     "Источник: " + it.title + " (" + it.provider + ")\nURL: " + it.url + "\nФрагмент: " + it.snippet
                 }.take(7000)
-                val memoryContext = withContext(Dispatchers.IO) { database.memoryContext(question, 6) }
+                val memoryContext = withContext(Dispatchers.IO) { database.memoryContext(question, 6, chatIdForTurn) }
                 val remoteResults = withContext(Dispatchers.IO) {
                     onlineAgents.run(question, if (onlineAgents.isMemorySharingEnabled()) memoryContext else "", webContext)
                 }
@@ -1463,7 +1620,8 @@ class MainActivity : Activity() {
                             onlineSearch = useOnlineSearch,
                             externalContext = externalContext,
                             documentName = selectedDocumentName,
-                            documentText = selectedDocumentText
+                            documentText = selectedDocumentText,
+                            chatId = chatIdForTurn
                         ) { stage ->
                             if (!destroyed) status.text = stage
                         }.answer
@@ -1477,18 +1635,18 @@ class MainActivity : Activity() {
                                     SecurityKernel.untrustedBlock(SecurityKernel.TrustSource.DOCUMENT, excerpt, 6_500)
                                 ).filter { it.isNotBlank() }.joinToString("\n\n").take(8_200)
                             } else externalContext
-                            engine.answer(question, localContext)
+                            engine.answer(question, localContext, chatId = chatIdForTurn)
                         }
                     }
                 } else if (successfulAgents.isNotEmpty()) {
                     val remoteAnswer = successfulAgents.joinToString("\n\n") {
                         "АГЕНТ " + it.provider + " (" + it.model + "):\n" + it.answer
                     }
-                    withContext(Dispatchers.IO) { database.saveConversation(question, remoteAnswer) }
+                    withContext(Dispatchers.IO) { database.saveConversation(question, remoteAnswer, chatIdForTurn) }
                     remoteAnswer
                 } else {
                     withContext(Dispatchers.IO) {
-                        engine.answer(question, externalContext.ifBlank { null })
+                        engine.answer(question, externalContext.ifBlank { null }, chatId = chatIdForTurn)
                     }
                 }
 
@@ -1786,6 +1944,7 @@ class MainActivity : Activity() {
         private const val FILE_ATTACHMENT_REQUEST = 404
         private const val PREFERENCES = "pocketbrain_settings"
         private const val KEY_MODEL_PATH = "selected_model_path"
+        private const val KEY_ACTIVE_CHAT = "active_chat_id"
         private const val KEY_AUTO_SPEECH = "auto_speech_enabled"
         private const val KEY_REASONING_EFFORT = "reasoning_effort"
         private const val MAX_TRANSCRIPT_CHARS = 40 * 1024

@@ -55,48 +55,49 @@ class BrainEngine(private val database: BrainDatabase) : AutoCloseable {
     fun answer(
         question: String,
         externalContext: String? = null,
-        maxTokens: Int = 256
+        maxTokens: Int = 256,
+        chatId: String = "legacy"
     ): String {
         if (question.isBlank()) return "Напиши вопрос."
         val prompt = SecurityKernel.validateUserInput(question)
 
         val activeHandle = modelHandle
         if (activeHandle != 0L) {
-            val recentContext = database.memoryContext(prompt)
+            val recentContext = database.memoryContext(prompt, chatId = chatId)
             val modelPrompt = LocalPromptContext.build(prompt, recentContext, externalContext.orEmpty())
             val generated = SecurityKernel.boundModelOutput(
                 generateRole(DEFAULT_SYSTEM_PROMPT, modelPrompt, maxTokens), 12_000
             )
-            database.saveConversation(prompt, generated)
+            database.saveConversation(prompt, generated, chatId)
             return generated
         }
 
         if (!externalContext.isNullOrBlank()) {
             val response = "Локальная модель не загружена. Найдены выдержки из веб-поиска:\n$externalContext"
-            database.saveConversation(prompt, response)
+            database.saveConversation(prompt, response, chatId)
             return response
         }
 
         val known = database.findKnowledge(prompt)
         if (known != null) {
-            database.saveConversation(prompt, known)
+            database.saveConversation(prompt, known, chatId)
             return known
         }
 
-        val remembered = database.findMemory(prompt)
+        val remembered = database.findMemory(prompt, chatId)
         if (remembered != null) {
-            database.saveConversation(prompt, remembered)
+            database.saveConversation(prompt, remembered, chatId)
             return remembered
         }
         val relevantMemory = database.searchMemories(prompt)
         if (relevantMemory.isNotBlank()) {
             val response = "По сохранённой памяти:\n" + relevantMemory
-            database.saveConversation(prompt, response)
+            database.saveConversation(prompt, response, chatId)
             return response
         }
 
         val response = "Локальная модель ещё не загружена, а в базе нет проверенного ответа. Нажми «ВЫБРАТЬ GGUF», чтобы подключить модель."
-        database.saveConversation(prompt, response)
+        database.saveConversation(prompt, response, chatId)
         return response
     }
 

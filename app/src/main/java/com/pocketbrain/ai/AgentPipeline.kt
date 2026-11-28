@@ -34,6 +34,7 @@ class AgentPipeline(
         externalContext: String = "",
         documentName: String? = null,
         documentText: String? = null,
+        chatId: String = "legacy",
         onStage: (String) -> Unit = {}
     ): PipelineResult {
         val safeQuestion = SecurityKernel.validateUserInput(question)
@@ -48,7 +49,7 @@ class AgentPipeline(
                 withContext(Dispatchers.IO) {
                     database.savePipelineStep(runId, "project_intake", "needs_requirements", answer)
                     database.finishPipelineRun(runId, answer, "needs_requirements")
-                    database.saveConversation(safeQuestion, answer)
+                    database.saveConversation(safeQuestion, answer, chatId)
                 }
                 onStage("ОЖИДАЮ УТОЧНЕНИЯ ТРЕБОВАНИЙ")
                 return PipelineResult(answer, 0, "needs_requirements")
@@ -59,7 +60,7 @@ class AgentPipeline(
                 .coerceAtMost(effort.maxTasks).let { if (onlineSearch) maxOf(it, minOf(2, effort.maxTasks)) else it }
             onStage("МЕНЕДЖЕР: СОСТАВЛЯЮ ПЛАН • $taskLimit ПУНКТА(ОВ)")
             val memoryContext = withContext(Dispatchers.IO) {
-                database.memoryContext(safeQuestion, 6)
+                database.memoryContext(safeQuestion, 6, chatId)
             }
             val planText = withContext(Dispatchers.Default) {
                 engine.generateRole(
@@ -465,7 +466,7 @@ class AgentPipeline(
 
             withContext(Dispatchers.IO) {
                 database.finishPipelineRun(runId, finalAnswer, finalCritique.verdict)
-                database.saveConversation(safeQuestion, finalAnswer)
+                database.saveConversation(safeQuestion, finalAnswer, chatId)
             }
             return PipelineResult(finalAnswer, taskResults.size, finalCritique.verdict)
         } catch (cancelled: CancellationException) {

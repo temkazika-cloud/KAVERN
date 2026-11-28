@@ -18,8 +18,18 @@
 namespace {
 struct ModelHandle {
     explicit ModelHandle(llama_model* value) : model(value) {}
-    ~ModelHandle() { if (model != nullptr) llama_model_free(model); }
+    ~ModelHandle() {
+        if (cached_context != nullptr) llama_free(cached_context);
+        if (model != nullptr) llama_model_free(model);
+    }
     llama_model* model;
+    llama_context* cached_context = nullptr;
+    uint32_t cached_n_ctx = 0;
+    uint32_t cached_n_batch = 0;
+    uint32_t cached_n_ubatch = 0;
+    int32_t cached_threads = 0;
+    ggml_type cached_kv_type = GGML_TYPE_F16;
+    llama_flash_attn_type cached_flash_attention = LLAMA_FLASH_ATTN_TYPE_DISABLED;
     int32_t gpu_layers = 0;
     std::mutex mutex;
     std::atomic<uint64_t> active_request{0};
@@ -264,11 +274,7 @@ std::string generateText(ModelHandle& handle, const std::string& system_text,
     context_params.abort_callback = abortGeneration;
     context_params.abort_callback_data = &handle;
 
-    std::unique_ptr<llama_context, decltype(&llama_free)> context(
-        nullptr, &llama_free
-    );
-    // Try the fast path first, then preserve Q8_0 KV without Flash Attention,
-    // and finally reduce physical micro-batch size before falling back to F16.
+    llama_context* context = nullptr;
     const uint32_t preferred_ubatch = context_params.n_ubatch;
     const uint32_t half_ubatch = std::max(1u, preferred_ubatch / 2u);
     const uint32_t quarter_ubatch = std::max(1u, preferred_ubatch / 4u);
@@ -285,24 +291,57 @@ std::string generateText(ModelHandle& handle, const std::string& system_text,
         {GGML_TYPE_F16, LLAMA_FLASH_ATTN_TYPE_DISABLED, half_ubatch},
         {GGML_TYPE_F16, LLAMA_FLASH_ATTN_TYPE_DISABLED, quarter_ubatch}
     }};
-    for (const ContextAttempt& attempt : context_attempts) {
-        context_params.type_k = attempt.kv_type;
-        context_params.type_v = attempt.kv_type;
-        context_params.flash_attn_type = attempt.flash_attention;
-        context_params.n_ubatch = attempt.ubatch;
-        context.reset(llama_init_from_model(handle.model, context_params));
-        if (context) break;
+
+    // Reuse the llama_context between turns when its capacities cover the new request.
+    const uint32_t required_context = context_params.n_ctx;
+    const uint32_t required_batch = context_params.n_batch;
+    const bool can_reuse = handle.cached_context != nullptr &&
+        handle.cached_n_ctx >= required_context &&
+        handle.cached_n_batch >= required_batch &&
+        handle.cached_threads == threads;
+    if (can_reuse) {
+        context = handle.cached_context;
+        context_params.n_ctx = handle.cached_n_ctx;
+        context_params.n_batch = handle.cached_n_batch;
+        context_params.n_ubatch = handle.cached_n_ubatch;
+        context_params.type_k = handle.cached_kv_type;
+        context_params.type_v = handle.cached_kv_type;
+        context_params.flash_attn_type = handle.cached_flash_attention;
+        llama_memory_clear(llama_get_memory(context), false);
+        __android_log_print(ANDROID_LOG_INFO, "KAVERN",
+                            "Reusing llama context: n_ctx=%u, ubatch=%u, threads=%d",
+                            handle.cached_n_ctx, handle.cached_n_ubatch, threads);
+    } else {
+        if (handle.cached_context != nullptr) {
+            llama_free(handle.cached_context);
+            handle.cached_context = nullptr;
+        }
+        for (const ContextAttempt& attempt : context_attempts) {
+            context_params.type_k = attempt.kv_type;
+            context_params.type_v = attempt.kv_type;
+            context_params.flash_attn_type = attempt.flash_attention;
+            context_params.n_ubatch = attempt.ubatch;
+            context = llama_init_from_model(handle.model, context_params);
+            if (context != nullptr) break;
+        }
+        if (context == nullptr) {
+            throw std::runtime_error("Не удалось создать контекст даже после уменьшения micro-batch и резервных настроек KV cache. Возможно, модели не хватает памяти.");
+        }
+        handle.cached_context = context;
+        handle.cached_n_ctx = context_params.n_ctx;
+        handle.cached_n_batch = context_params.n_batch;
+        handle.cached_n_ubatch = context_params.n_ubatch;
+        handle.cached_threads = threads;
+        handle.cached_kv_type = context_params.type_k;
+        handle.cached_flash_attention = context_params.flash_attn_type;
+        __android_log_print(
+            ANDROID_LOG_INFO, "KAVERN",
+            "Context created: KV=%s, FlashAttention=%s, ubatch=%u, threads=%d",
+            context_params.type_k == GGML_TYPE_Q8_0 ? "Q8_0" : "F16",
+            context_params.flash_attn_type == LLAMA_FLASH_ATTN_TYPE_ENABLED ? "ON" : "OFF",
+            context_params.n_ubatch, threads
+        );
     }
-    if (!context) {
-        throw std::runtime_error("Не удалось создать контекст даже после уменьшения micro-batch и резервных настроек KV cache. Возможно, модели не хватает памяти.");
-    }
-    __android_log_print(
-        ANDROID_LOG_INFO, "OffForge",
-        "Context selected: KV=%s, FlashAttention=%s, ubatch=%u, threads=%d",
-        context_params.type_k == GGML_TYPE_Q8_0 ? "Q8_0" : "F16",
-        context_params.flash_attn_type == LLAMA_FLASH_ATTN_TYPE_ENABLED ? "ON" : "OFF",
-        context_params.n_ubatch, threads
-    );
 
     llama_sampler_chain_params sampler_params = llama_sampler_chain_default_params();
     std::unique_ptr<llama_sampler, decltype(&llama_sampler_free)> sampler(
@@ -315,7 +354,7 @@ std::string generateText(ModelHandle& handle, const std::string& system_text,
     llama_sampler_chain_add(sampler.get(), llama_sampler_init_dist(LLAMA_DEFAULT_SEED));
 
     std::unique_ptr<llama_batch_ext, decltype(&llama_batch_ext_free)> batch(
-        llama_batch_ext_init(context.get()), &llama_batch_ext_free
+        llama_batch_ext_init(context), &llama_batch_ext_free
     );
     if (!batch) throw std::runtime_error("Не удалось выделить batch.");
     if (!fillBatch(batch.get(), prompt_tokens.data(), token_count, 0)) {
@@ -338,7 +377,7 @@ std::string generateText(ModelHandle& handle, const std::string& system_text,
     llama_pos current_position = 0;
     for (int32_t generated = 0; generated < max_new_tokens; ++generated) {
         const auto process_started = std::chrono::steady_clock::now();
-        if (llama_process(context.get(), LLAMA_PROCESS_TYPE_DECODE, batch.get()) != 0) {
+        if (llama_process(context, LLAMA_PROCESS_TYPE_DECODE, batch.get()) != 0) {
             if (handle.cancelled_request.load(std::memory_order_relaxed) == request_id) {
                 handle.active_request.store(0, std::memory_order_relaxed);
                 throw GenerationCancelled();
@@ -357,7 +396,7 @@ std::string generateText(ModelHandle& handle, const std::string& system_text,
             decode_ms += process_ms;
         }
         current_position += current_batch_tokens;
-        const llama_token next_token = llama_sampler_sample(sampler.get(), context.get(), -1);
+        const llama_token next_token = llama_sampler_sample(sampler.get(), context, -1);
         if (llama_vocab_is_eog(vocab, next_token)) break;
 
         char small_buffer[256];
