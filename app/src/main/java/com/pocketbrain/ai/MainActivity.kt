@@ -717,20 +717,28 @@ class MainActivity : Activity() {
     private fun showMemory() {
         activityScope.launch {
             val snapshot = withContext(Dispatchers.IO) {
-                database.recentMemoryContext(12) to database.memoryCount()
+                Triple(
+                    database.recentMemoryContext(12),
+                    database.memoryCount(),
+                    database.pendingMemoryCandidateCount()
+                )
             }
             if (destroyed) return@launch
             val content = snapshot.first.ifBlank { "Память пока пуста." }
             AlertDialog.Builder(this@MainActivity)
                 .setTitle("Долговременная память • " + snapshot.second + " записей")
                 .setMessage(
-                    content + "\n\nДанные хранятся в закрытой базе приложения. База не зашифрована отдельно, но Android backup отключён."
+                    content + "\n\nПредложений на проверку: " + snapshot.third +
+                        "\n\nФакты сохраняются только после твоего подтверждения. Данные хранятся локально; база не зашифрована отдельно, Android backup отключён."
                 )
-                .setPositiveButton("ЗАКРЫТЬ", null)
+                .setPositiveButton("ПРОВЕРИТЬ (" + snapshot.third + ")") { _, _ ->
+                    if (snapshot.third > 0) showPendingMemoryReview()
+                }
+                .setNegativeButton("ЗАКРЫТЬ", null)
                 .setNeutralButton("УДАЛИТЬ ВСЁ") { _, _ ->
                     AlertDialog.Builder(this@MainActivity)
                         .setTitle("Удалить личные данные?")
-                        .setMessage("Будут удалены история диалогов, долговременная память и журналы агентов. Встроенные знания, API-ключи и файлы моделей останутся.")
+                        .setMessage("Будут удалены история диалогов, долговременная память, предложения памяти и журналы агентов. Встроенные знания, API-ключи и файлы моделей останутся.")
                         .setPositiveButton("УДАЛИТЬ") { _, _ ->
                             activityScope.launch {
                                 try {
@@ -744,7 +752,7 @@ class MainActivity : Activity() {
                                         regenerateButton.isEnabled = false
                                         copyButton.isEnabled = false
                                         speechButton.isEnabled = false
-                                        appendMessage("KAVERN", "История, память и журналы агентов удалены.")
+                                        appendMessage("KAVERN", "История, память и предложения памяти удалены.")
                                     }
                                 } catch (error: Exception) {
                                     if (!destroyed) appendMessage("Ошибка", error.message ?: "Не удалось удалить личные данные.")
@@ -756,6 +764,90 @@ class MainActivity : Activity() {
                 }
                 .show()
         }
+    }
+
+    private fun showPendingMemoryReview() {
+        activityScope.launch {
+            val candidates = withContext(Dispatchers.IO) { database.pendingMemoryCandidates(20) }
+            if (destroyed) return@launch
+            if (candidates.isEmpty()) {
+                AlertDialog.Builder(this@MainActivity)
+                    .setTitle("Предложения памяти")
+                    .setMessage("Новых фактов для проверки нет.")
+                    .setPositiveButton("ЗАКРЫТЬ", null)
+                    .show()
+                return@launch
+            }
+            reviewMemoryCandidate(candidates, 0)
+        }
+    }
+
+    private fun reviewMemoryCandidate(candidates: List<MemoryCandidateRecord>, index: Int) {
+        if (destroyed) return
+        if (index >= candidates.size) {
+            appendMessage("KAVERN", "Проверка предложений памяти завершена.")
+            return
+        }
+        val candidate = candidates[index]
+        val message = buildString {
+            append(candidate.fact)
+            append("\n\nКатегория: ").append(candidate.category)
+            append("\nУверенность модели: ").append((candidate.confidence * 100).toInt()).append("%")
+            append("\n\nИсходное сообщение:\n").append(candidate.sourceQuestion.take(700))
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Предложение памяти • " + (index + 1) + " из " + candidates.size)
+            .setMessage(message)
+            .setPositiveButton("СОХРАНИТЬ") { _, _ ->
+                activityScope.launch {
+                    val saved = withContext(Dispatchers.IO) { database.acceptMemoryCandidate(candidate.id) }
+                    if (!destroyed) {
+                        if (saved) appendMessage("KAVERN", "Факт добавлен в долговременную память.")
+                        reviewMemoryCandidate(candidates, index + 1)
+                    }
+                }
+            }
+            .setNegativeButton("ОТКЛОНИТЬ") { _, _ ->
+                activityScope.launch {
+                    withContext(Dispatchers.IO) { database.rejectMemoryCandidate(candidate.id) }
+                    if (!destroyed) reviewMemoryCandidate(candidates, index + 1)
+                }
+            }
+            .setNeutralButton("ПОЗЖЕ", null)
+            .show()
+    }
+
+    private fun scheduleMemoryExtraction(userMessage: String) {
+        if (!autoMemorySuggestionsEnabled || !engine.hasModel) return
+        if (!MemoryCandidateExtractor.shouldAnalyze(userMessage)) return
+        if (memoryExtractionJob?.isActive == true) return
+        memoryExtractionJob = activityScope.launch {
+            try {
+                val candidates = withContext(Dispatchers.Default) {
+                    MemoryCandidateExtractor.extract(engine, userMessage)
+                }
+                if (candidates.isEmpty() || destroyed) return@launch
+                val inserted = withContext(Dispatchers.IO) {
+                    database.saveMemoryCandidates(userMessage, candidates)
+                }
+                if (inserted > 0 && !destroyed && !busy) showPendingMemoryReview()
+            } catch (_: java.util.concurrent.CancellationException) {
+                // Optional memory work must not interrupt the chat.
+            } catch (_: Exception) {
+                // Extraction failures must never fail a completed chat response.
+            }
+        }
+    }
+
+    private fun toggleAutoMemorySuggestions() {
+        autoMemorySuggestionsEnabled = !autoMemorySuggestionsEnabled
+        getSharedPreferences(PREFERENCES, MODE_PRIVATE).edit()
+            .putBoolean(KEY_AUTO_MEMORY_SUGGESTIONS, autoMemorySuggestionsEnabled)
+            .apply()
+        appendMessage(
+            "KAVERN",
+            "Предложения памяти " + if (autoMemorySuggestionsEnabled) "включены." else "выключены."
+        )
     }
 
     private fun showReasoningEffortPicker() {
