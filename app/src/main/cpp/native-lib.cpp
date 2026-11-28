@@ -295,11 +295,9 @@ std::string generateText(ModelHandle& handle, const std::string& system_text,
     // Reuse the llama_context between turns when its capacities cover the new request.
     const uint32_t required_context = context_params.n_ctx;
     const uint32_t required_batch = context_params.n_batch;
-    const uint32_t required_ubatch = context_params.n_ubatch;
     const bool can_reuse = handle.cached_context != nullptr &&
         handle.cached_n_ctx >= required_context &&
         handle.cached_n_batch >= required_batch &&
-        handle.cached_n_ubatch >= required_ubatch &&
         handle.cached_threads == threads;
     if (can_reuse) {
         context = handle.cached_context;
