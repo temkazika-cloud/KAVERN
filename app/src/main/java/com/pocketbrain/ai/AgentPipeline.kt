@@ -188,19 +188,19 @@ class AgentPipeline(
                                 } else {
                                     val assessment = AgentQualityRules.assessResearch(task.input, prepared)
                                     buildString {
-                                        append("Поисковые запросы: ").append(queries.joinToString(" | ")).append("\\n")
+                                        append("Поисковые запросы: ").append(queries.joinToString(" | ")).append("\n")
                                         append("Оценка покрытия запроса: ")
-                                            .append((assessment.coverage * 100).toInt()).append("%\\n")
+                                            .append((assessment.coverage * 100).toInt()).append("%\n")
                                         append("Источников: ").append(assessment.sourceCount)
                                             .append("; поисковых провайдеров: ").append(assessment.providerCount)
-                                            .append("; доменов издателей: ").append(assessment.publisherCount).append(".\\n")
+                                            .append("; доменов издателей: ").append(assessment.publisherCount).append(".\n")
                                         if (assessment.warnings.isNotEmpty()) {
                                             append("ОГРАНИЧЕНИЯ ДОКАЗАТЕЛЬСТВ: ")
-                                                .append(assessment.warnings.joinToString(", ")).append(".\\n")
+                                                .append(assessment.warnings.joinToString(", ")).append(".\n")
                                         }
-                                        append("Провайдеры поиска не равны независимым издателям. Совпадение нескольких поисковиков не подтверждает факт.\\n")
-                                        append("Сравни утверждения источников: если даты, числа или выводы расходятся, покажи каждую версию и укажи, что конфликт не разрешён. Не выбирай версию без подтверждения. Отделяй выдержки от собственных выводов.\\n")
-                                        prepared.forEach { append(AgentQualityRules.sanitizeEvidence(it)).append("\\n\\n") }
+                                        append("Провайдеры поиска не равны независимым издателям. Совпадение нескольких поисковиков не подтверждает факт.\n")
+                                        append("Сравни утверждения источников: если даты, числа или выводы расходятся, покажи каждую версию и укажи, что конфликт не разрешён. Не выбирай версию без подтверждения. Отделяй выдержки от собственных выводов.\n")
+                                        prepared.forEach { append(AgentQualityRules.sanitizeEvidence(it)).append("\n\n") }
                                     }
                                 }
                             }
