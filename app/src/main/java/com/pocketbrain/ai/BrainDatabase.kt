@@ -13,7 +13,20 @@ data class MemoryRecord(
     val createdAt: Long
 )
 
-class BrainDatabase(context: Context) : SQLiteOpenHelper(context, "pocketbrain.db", null, 4) {
+data class ChatSession(
+    val id: String,
+    val title: String,
+    val updatedAt: Long,
+    val messageCount: Int
+)
+
+data class ChatTurn(
+    val question: String,
+    val answer: String,
+    val createdAt: Long
+)
+
+class BrainDatabase(context: Context) : SQLiteOpenHelper(context, "pocketbrain.db", null, 5) {
     private companion object {
         const val MAX_CONVERSATIONS = 500
         const val MAX_MEMORIES = 1000
@@ -21,7 +34,8 @@ class BrainDatabase(context: Context) : SQLiteOpenHelper(context, "pocketbrain.d
     }
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE knowledge (id INTEGER PRIMARY KEY AUTOINCREMENT, topic TEXT NOT NULL, question TEXT NOT NULL, answer TEXT NOT NULL, source TEXT NOT NULL DEFAULT 'built-in', created_at INTEGER NOT NULL)")
-        db.execSQL("CREATE TABLE conversations (id INTEGER PRIMARY KEY AUTOINCREMENT, question TEXT NOT NULL, answer TEXT NOT NULL, created_at INTEGER NOT NULL)")
+        createChatSessionTable(db)
+        db.execSQL("CREATE TABLE conversations (id INTEGER PRIMARY KEY AUTOINCREMENT, chat_id TEXT NOT NULL, question TEXT NOT NULL, answer TEXT NOT NULL, created_at INTEGER NOT NULL)")
         createPipelineTables(db)
         createMemoryTables(db)
         seedKnowledge(db)
@@ -30,6 +44,31 @@ class BrainDatabase(context: Context) : SQLiteOpenHelper(context, "pocketbrain.d
         if (oldVersion < 2) createPipelineTables(db)
         if (oldVersion < 3) createMemoryTables(db)
         if (oldVersion < 4) createMemoryIndexes(db)
+        if (oldVersion < 5) migrateChatSessions(db)
+    }
+
+    private fun createChatSessionTable(db: SQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS chat_sessions (id TEXT PRIMARY KEY, title TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_chat_sessions_updated ON chat_sessions(updated_at DESC)")
+    }
+
+    private fun migrateChatSessions(db: SQLiteDatabase) {
+        createChatSessionTable(db)
+        db.execSQL("ALTER TABLE conversations ADD COLUMN chat_id TEXT NOT NULL DEFAULT 'legacy'")
+        val now = System.currentTimeMillis()
+        val legacy = ContentValues().apply {
+            put("id", "legacy")
+            put("title", "История до обновления")
+            put("created_at", now)
+            put("updated_at", now)
+        }
+        db.insertWithOnConflict("chat_sessions", null, legacy, SQLiteDatabase.CONFLICT_IGNORE)
+        db.execSQL(
+            "UPDATE chat_sessions SET updated_at = COALESCE(" +
+                "(SELECT MAX(created_at) FROM conversations WHERE chat_id = 'legacy'), created_at) " +
+                "WHERE id = 'legacy'"
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_conversations_chat ON conversations(chat_id, id)")
     }
 
     private fun createPipelineTables(db: SQLiteDatabase) {
@@ -49,6 +88,55 @@ class BrainDatabase(context: Context) : SQLiteOpenHelper(context, "pocketbrain.d
     private fun createMemoryIndexes(db: SQLiteDatabase) {
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_memories_created ON memories(created_at DESC)")
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_memories_source_question ON memories(source, question COLLATE NOCASE)")
+    }
+
+    fun createChat(title: String = "Новый чат"): ChatSession {
+        val id = java.util.UUID.randomUUID().toString()
+        val now = System.currentTimeMillis()
+        val safeTitle = title.trim().take(60).ifBlank { "Новый чат" }
+        val values = ContentValues().apply {
+            put("id", id)
+            put("title", safeTitle)
+            put("created_at", now)
+            put("updated_at", now)
+        }
+        writableDatabase.insertOrThrow("chat_sessions", null, values)
+        return ChatSession(id, safeTitle, now, 0)
+    }
+
+    fun hasChatSession(id: String): Boolean =
+        readableDatabase.rawQuery(
+            "SELECT 1 FROM chat_sessions WHERE id = ? LIMIT 1",
+            arrayOf(id)
+        ).use { it.moveToFirst() }
+
+    fun recentChats(limit: Int = 30): List<ChatSession> {
+        val safeLimit = limit.coerceIn(1, 100)
+        return readableDatabase.rawQuery(
+            "SELECT s.id, s.title, s.updated_at, COUNT(c.id) " +
+                "FROM chat_sessions s LEFT JOIN conversations c ON c.chat_id = s.id " +
+                "GROUP BY s.id ORDER BY s.updated_at DESC LIMIT ?",
+            arrayOf(safeLimit.toString())
+        ).use { c ->
+            buildList {
+                while (c.moveToNext()) add(
+                    ChatSession(c.getString(0), c.getString(1), c.getLong(2), c.getInt(3))
+                )
+            }
+        }
+    }
+
+    fun chatMessages(chatId: String, limit: Int = 100): List<ChatTurn> {
+        val safeLimit = limit.coerceIn(1, 500)
+        return readableDatabase.rawQuery(
+            "SELECT question, answer, created_at FROM conversations " +
+                "WHERE chat_id = ? ORDER BY id DESC LIMIT ?",
+            arrayOf(chatId, safeLimit.toString())
+        ).use { c ->
+            buildList {
+                while (c.moveToNext()) add(ChatTurn(c.getString(0), c.getString(1), c.getLong(2)))
+            }.asReversed()
+        }
     }
 
     fun createPipelineRun(question: String): Long {
@@ -164,16 +252,24 @@ class BrainDatabase(context: Context) : SQLiteOpenHelper(context, "pocketbrain.d
         )
         return cursor.use { if (it.moveToFirst()) it.getString(0) else null }
     }
-    fun findMemory(query: String): String? {
-        val cursor = readableDatabase.rawQuery("SELECT answer FROM conversations WHERE question = ? ORDER BY id DESC LIMIT 1", arrayOf(query))
-        return cursor.use { if (it.moveToFirst()) it.getString(0) else null }
+    fun findMemory(query: String, chatId: String? = null): String? {
+        val sql = if (chatId == null) {
+            "SELECT answer FROM conversations WHERE question = ? ORDER BY id DESC LIMIT 1"
+        } else {
+            "SELECT answer FROM conversations WHERE question = ? AND chat_id = ? ORDER BY id DESC LIMIT 1"
+        }
+        val args = if (chatId == null) arrayOf(query) else arrayOf(query, chatId)
+        return readableDatabase.rawQuery(sql, args).use { if (it.moveToFirst()) it.getString(0) else null }
     }
-    fun recentConversationContext(limit: Int = 4): String {
+    fun recentConversationContext(limit: Int = 4, chatId: String? = null): String {
         val safeLimit = limit.coerceIn(1, 8)
-        val cursor = readableDatabase.rawQuery(
-            "SELECT question, answer FROM conversations ORDER BY id DESC LIMIT ?",
-            arrayOf(safeLimit.toString())
-        )
+        val sql = if (chatId == null) {
+            "SELECT question, answer FROM conversations ORDER BY id DESC LIMIT ?"
+        } else {
+            "SELECT question, answer FROM conversations WHERE chat_id = ? ORDER BY id DESC LIMIT ?"
+        }
+        val args = if (chatId == null) arrayOf(safeLimit.toString()) else arrayOf(chatId, safeLimit.toString())
+        val cursor = readableDatabase.rawQuery(sql, args)
         val entries = mutableListOf<Pair<String, String>>()
         cursor.use {
             while (it.moveToNext()) {
@@ -200,12 +296,27 @@ class BrainDatabase(context: Context) : SQLiteOpenHelper(context, "pocketbrain.d
         return entries.asReversed()
     }
 
-    fun saveConversation(question: String, answer: String) {
+    fun saveConversation(question: String, answer: String, chatId: String = "legacy") {
         val db = writableDatabase
         val now = System.currentTimeMillis()
+        val safeChatId = chatId.take(80).ifBlank { "legacy" }
         db.beginTransaction()
         try {
+            val session = ContentValues().apply {
+                put("id", safeChatId)
+                put("title", "Новый чат")
+                put("created_at", now)
+                put("updated_at", now)
+            }
+            db.insertWithOnConflict("chat_sessions", null, session, SQLiteDatabase.CONFLICT_IGNORE)
+            val title = question.lineSequence().firstOrNull().orEmpty()
+                .replace(Regex("\\s+"), " ").trim().take(60).ifBlank { "Новый чат" }
+            db.execSQL(
+                "UPDATE chat_sessions SET title = CASE WHEN title = 'Новый чат' THEN ? ELSE title END, updated_at = ? WHERE id = ?",
+                arrayOf(title, now, safeChatId)
+            )
             val values = ContentValues().apply {
+                put("chat_id", safeChatId)
                 put("question", question); put("answer", answer); put("created_at", now)
             }
             db.insertOrThrow("conversations", null, values)
@@ -308,10 +419,10 @@ class BrainDatabase(context: Context) : SQLiteOpenHelper(context, "pocketbrain.d
             ranked.forEach { entry ->
                 val block = buildString {
                     append("[").append(entry.source).append("] ").append(entry.question)
-                    if (entry.answer.isNotBlank()) append("\\n").append(entry.answer)
+                    if (entry.answer.isNotBlank()) append("\n").append(entry.answer)
                 }
                 if (length + block.length + 1 > 5000) return@forEach
-                append(block).append("\\n")
+                append(block).append("\n")
             }
         }
     }
@@ -338,8 +449,8 @@ class BrainDatabase(context: Context) : SQLiteOpenHelper(context, "pocketbrain.d
         }
     }
 
-    fun memoryContext(query: String, limit: Int = 6): String {
-        val recent = recentConversationContext(4)
+    fun memoryContext(query: String, limit: Int = 6, chatId: String? = null): String {
+        val recent = recentConversationContext(4, chatId)
         val relevant = searchMemories(query, limit)
         return buildString {
             if (relevant.isNotBlank()) append("Relevant long-term memory:\n").append(relevant).append("\n")
@@ -450,6 +561,7 @@ class BrainDatabase(context: Context) : SQLiteOpenHelper(context, "pocketbrain.d
             db.delete("pipeline_steps", null, null)
             db.delete("pipeline_runs", null, null)
             db.delete("conversations", null, null)
+            db.delete("chat_sessions", null, null)
             db.delete("memory_search", null, null)
             db.delete("memories", null, null)
             db.setTransactionSuccessful()
