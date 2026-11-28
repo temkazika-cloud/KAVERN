@@ -115,72 +115,72 @@ class AgentPipeline(
                         "Agent task ${task.id} is not ready (state=${taskRuntime.state(task.id)})"
                     }
                     try {
-                    val deterministicTool = ToolRouter.select(task.input)
-                    val selectedTool = if (deterministicTool != ToolRouter.Tool.NONE) {
-                        deterministicTool
-                    } else {
-                        val selectionText = withContext(Dispatchers.Default) {
-                            engine.generateRole(
-                                TOOL_SELECTOR_PROMPT,
-                                SecurityKernel.untrustedBlock(
-                                    SecurityKernel.TrustSource.AGENT,
-                                    "Пользовательская задача: $safeQuestion\nПодзадача: ${task.input}",
-                                    1800
-                                ),
-                                64
-                            )
-                        }
-                        ToolRouter.parseModelChoice(selectionText)
-                    }
-                    val localResult = withContext(Dispatchers.Default) {
-                        ToolRouter.execute(task.input, selectedTool, documentName, documentText)
-                    }
-                    val output = if (localResult?.tool == ToolRouter.Tool.TEXT_UTILS) {
-                        onStage("ИНСТРУМЕНТ: TEXT UTILITIES • ВОЗВРАЩАЮ ТОЧНЫЙ РЕЗУЛЬТАТ")
-                        localResult.output
-                    } else if (localResult != null) {
-                        onStage("ИНСТРУМЕНТ: ${ToolRouter.toolName(localResult.tool).uppercase()} • ПЕРЕДАЮ РЕЗУЛЬТАТ МОДЕЛИ")
-                        val toolContext = SecurityKernel.untrustedBlock(
-                            if (localResult.tool == ToolRouter.Tool.FILE_DOCUMENT) SecurityKernel.TrustSource.DOCUMENT else SecurityKernel.TrustSource.AGENT,
-                            "Инструмент: ${ToolRouter.toolName(localResult.tool)}\nВход: ${task.input}\nВыход: ${localResult.output}",
-                            if (localResult.tool == ToolRouter.Tool.FILE_DOCUMENT) 7_000 else 2_400
-                        )
-                        withContext(Dispatchers.Default) {
-                            engine.generateRole(
-                                WORKER_PROMPT,
-                                "Встроенный инструмент уже обработал часть задачи. Используй его вывод как вспомогательные данные; " +
-                                    "не подменяй и не выдумывай результат, но можешь пояснить ограничения или обнаружить ошибку. " +
-                                    "Инструмент не выполнял произвольный код и не обращался к сети.\n" +
-                                    "Исходная задача пользователя: ${safeQuestion}\nЗадача этапа: ${task.input}\n" +
-                                    toolContext,
-                                AgentIntelligenceRules.workerTokenBudget(task, effort, safeQuestion)
-                            )
-                        }
-                    } else {
-                        val dependencyContext = buildString {
-                            task.dependsOn.mapNotNull { taskResults[it] }.forEach {
-                                append(it).append("\n")
+                        val deterministicTool = ToolRouter.select(task.input)
+                        val selectedTool = if (deterministicTool != ToolRouter.Tool.NONE) {
+                            deterministicTool
+                        } else {
+                            val selectionText = withContext(Dispatchers.Default) {
+                                engine.generateRole(
+                                    TOOL_SELECTOR_PROMPT,
+                                    SecurityKernel.untrustedBlock(
+                                        SecurityKernel.TrustSource.AGENT,
+                                        "Пользовательская задача: $safeQuestion\nПодзадача: ${task.input}",
+                                        1800
+                                    ),
+                                    64
+                                )
                             }
-                            if (verifiedChunks.isNotEmpty()) {
-                                append("Уже проверенные предыдущие этапы:\n")
-                                append(verifiedChunks.joinToString("\n\n").take(900))
-                            }
+                            ToolRouter.parseModelChoice(selectionText)
                         }
-                        val evidence = if (onlineSearch && task.type == "wikipedia") {
-                            if (safeExternalContext.isNotBlank()) {
-                                safeExternalContext
-                            } else {
-                                val queries = AgentQualityRules.researchQueries(task.input)
-                                val found = try {
-                                    buildList<WebSource> {
-                                        for (query in queries) {
-                                            val batch = withContext(Dispatchers.IO) {
-                                                WebSearch.search(query, 5)
+                        val localResult = withContext(Dispatchers.Default) {
+                            ToolRouter.execute(task.input, selectedTool, documentName, documentText)
+                        }
+                        val output = if (localResult?.tool == ToolRouter.Tool.TEXT_UTILS) {
+                            onStage("ИНСТРУМЕНТ: TEXT UTILITIES • ВОЗВРАЩАЮ ТОЧНЫЙ РЕЗУЛЬТАТ")
+                            localResult.output
+                        } else if (localResult != null) {
+                            onStage("ИНСТРУМЕНТ: ${ToolRouter.toolName(localResult.tool).uppercase()} • ПЕРЕДАЮ РЕЗУЛЬТАТ МОДЕЛИ")
+                            val toolContext = SecurityKernel.untrustedBlock(
+                                if (localResult.tool == ToolRouter.Tool.FILE_DOCUMENT) SecurityKernel.TrustSource.DOCUMENT else SecurityKernel.TrustSource.AGENT,
+                                "Инструмент: ${ToolRouter.toolName(localResult.tool)}\nВход: ${task.input}\nВыход: ${localResult.output}",
+                                if (localResult.tool == ToolRouter.Tool.FILE_DOCUMENT) 7_000 else 2_400
+                            )
+                            withContext(Dispatchers.Default) {
+                                engine.generateRole(
+                                    WORKER_PROMPT,
+                                    "Встроенный инструмент уже обработал часть задачи. Используй его вывод как вспомогательные данные; " +
+                                        "не подменяй и не выдумывай результат, но можешь пояснить ограничения или обнаружить ошибку. " +
+                                        "Инструмент не выполнял произвольный код и не обращался к сети.\n" +
+                                        "Исходная задача пользователя: ${safeQuestion}\nЗадача этапа: ${task.input}\n" +
+                                        toolContext,
+                                    AgentIntelligenceRules.workerTokenBudget(task, effort, safeQuestion)
+                                )
+                            }
+                        } else {
+                            val dependencyContext = buildString {
+                                task.dependsOn.mapNotNull { taskResults[it] }.forEach {
+                                    append(it).append("\n")
+                                }
+                                if (verifiedChunks.isNotEmpty()) {
+                                    append("Уже проверенные предыдущие этапы:\n")
+                                    append(verifiedChunks.joinToString("\n\n").take(900))
+                                }
+                            }
+                            val evidence = if (onlineSearch && task.type == "wikipedia") {
+                                if (safeExternalContext.isNotBlank()) {
+                                    safeExternalContext
+                                } else {
+                                    val queries = AgentQualityRules.researchQueries(task.input)
+                                    val found = try {
+                                        buildList<WebSource> {
+                                            for (query in queries) {
+                                                val batch = withContext(Dispatchers.IO) {
+                                                    WebSearch.search(query, 5)
+                                                }
+                                                addAll(batch)
                                             }
-                                            addAll(batch)
                                         }
-                                    }
-                                } catch (cancelled: CancellationException) {
+                                    } catch (cancelled: CancellationException) {
                                     throw cancelled
                                 } catch (_: Exception) {
                                     emptyList()
