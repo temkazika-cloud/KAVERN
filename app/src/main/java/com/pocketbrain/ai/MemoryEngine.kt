@@ -47,7 +47,7 @@ internal object MemoryEngine {
             .replace(Regex("\\s+"), " ")
 
     private fun isCorrection(entry: Entry): Boolean =
-        correctionMarkers.any { it.containsMatchIn(entry.text) }
+        correctionMarkers.any { it.containsMatchIn(entry.question) }
 
     /**
      * Conservative conflict handling. A correction must be explicit, newer,
@@ -66,8 +66,12 @@ internal object MemoryEngine {
             if (correctionTerms.size < 2) continue
             for (older in ordered) {
                 if (older.createdAt >= correction.createdAt || older == correction) continue
-                val sharedTopics = correctionTerms.intersect(tokens(older.text))
-                if (sharedTopics.size >= 2) superseded.add(older)
+                val olderTerms = tokens(older.text)
+                val sharedTopics = correctionTerms.intersect(olderTerms)
+                val smallerTopicSet = minOf(correctionTerms.size, olderTerms.size)
+                val topicCoverage = if (smallerTopicSet == 0) 0.0
+                    else sharedTopics.size.toDouble() / smallerTopicSet.toDouble()
+                if (sharedTopics.size >= 2 && topicCoverage >= 0.5) superseded.add(older)
             }
         }
         return ordered.filterNot { it in superseded }
@@ -80,7 +84,7 @@ internal object MemoryEngine {
         val answer = tokens(entry.answer)
         val matchedQuestion = wanted.count { it in question }
         val matchedAnswer = wanted.count { it in answer }
-        val coverage = matchedQuestion + (matchedAnswer - matchedQuestion.coerceAtMost(matchedAnswer))
+        val coverage = wanted.count { it in question || it in answer }
         if (coverage == 0) return 0
 
         val phrase = canonical(query)
