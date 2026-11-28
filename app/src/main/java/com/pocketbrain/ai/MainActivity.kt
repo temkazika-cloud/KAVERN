@@ -77,6 +77,7 @@ class MainActivity : Activity() {
     @Volatile private var operationCancelled = false
     @Volatile private var activeNetworkConnection: HttpURLConnection? = null
     private var busy = false
+    private var activeChatId: String = ""
     private var onlineSearchEnabled = false
     private var reasoningEffort = ReasoningEffort.MEDIUM
     private var lastSuccessfulQuestion: String? = null
@@ -87,6 +88,12 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         database = BrainDatabase(this)
+        val chatPreferences = getSharedPreferences(PREFERENCES, MODE_PRIVATE)
+        val savedChatId = chatPreferences.getString(KEY_ACTIVE_CHAT, null)
+        activeChatId = savedChatId?.takeIf { database.hasChatSession(it) }
+            ?: database.recentChats(1).firstOrNull()?.id
+            ?: database.createChat().id
+        chatPreferences.edit().putString(KEY_ACTIVE_CHAT, activeChatId).apply()
         engine = BrainEngine(database)
         onlineAgents = OnlineAgentSwarm(this)
         reasoningEffort = ReasoningEffort.fromStorage(
@@ -100,7 +107,7 @@ class MainActivity : Activity() {
         buildInterface()
         initializeSpeech()
         status.text = "ГОТОВ • ${runtimeProfile.name} • ${recommendedModel.displayName}"
-        appendMessage("KAVERN", "Готов к работе. Напиши, что нужно сделать.")
+        restoreActiveChat()
         restoreSelectedModel()
     }
 
@@ -561,11 +568,47 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun restoreActiveChat() {
+        loadChat(activeChatId)
+    }
+
+    private fun openChat(session: ChatSession) {
+        activeChatId = session.id
+        getSharedPreferences(PREFERENCES, MODE_PRIVATE).edit()
+            .putString(KEY_ACTIVE_CHAT, activeChatId)
+            .apply()
+        loadChat(activeChatId)
+    }
+
+    private fun loadChat(chatId: String) {
+        activityScope.launch {
+            val turns = withContext(Dispatchers.IO) { database.chatMessages(chatId, 100) }
+            if (destroyed || activeChatId != chatId) return@launch
+            chatContent.removeAllViews()
+            transcriptChars = 0
+            lastSuccessfulQuestion = turns.lastOrNull()?.question
+            lastSuccessfulAnswer = turns.lastOrNull()?.answer
+            lastSuccessfulSearchEnabled = false
+            turns.forEach { turn ->
+                appendMessage("Ты", turn.question)
+                appendMessage("KAVERN", turn.answer)
+            }
+            if (turns.isEmpty()) appendMessage("KAVERN", "Новый чат. Чем могу помочь?")
+            regenerateButton.isEnabled = lastSuccessfulQuestion != null
+            copyButton.isEnabled = lastSuccessfulAnswer != null
+            speechButton.isEnabled = speechReady && lastSuccessfulAnswer != null
+        }
+    }
+
     private fun startNewChat() {
         if (busy) {
             appendMessage("KAVERN", "Сначала дождись завершения или останови текущий запрос.")
             return
         }
+        activeChatId = database.createChat().id
+        getSharedPreferences(PREFERENCES, MODE_PRIVATE).edit()
+            .putString(KEY_ACTIVE_CHAT, activeChatId)
+            .apply()
         chatContent.removeAllViews()
         transcriptChars = 0
         pendingImageLabel = null
@@ -676,33 +719,23 @@ class MainActivity : Activity() {
 
     private fun showConversationHistory() {
         activityScope.launch {
-            val entries = withContext(Dispatchers.IO) { database.recentConversations(20) }
+            val chats = withContext(Dispatchers.IO) { database.recentChats(30) }
             if (destroyed) return@launch
-            if (entries.isEmpty()) {
+            if (chats.isEmpty()) {
                 AlertDialog.Builder(this@MainActivity)
-                    .setTitle("История диалогов")
-                    .setMessage("Сохранённых диалогов пока нет.")
+                    .setTitle("История чатов")
+                    .setMessage("Сохранённых чатов пока нет.")
                     .setPositiveButton("ЗАКРЫТЬ", null)
                     .show()
                 return@launch
             }
-            val labels = entries.mapIndexed { index, entry ->
-                (index + 1).toString() + ". " + entry.first.replace("\n", " ").take(72)
+            val labels = chats.mapIndexed { index, chat ->
+                (index + 1).toString() + ". " + chat.title.take(48) +
+                    "  •  " + chat.messageCount + " сообщ."
             }
             AlertDialog.Builder(this@MainActivity)
-                .setTitle("История диалогов • " + entries.size)
-                .setItems(labels.toTypedArray()) { _, index ->
-                    val (question, answer) = entries[index]
-                    AlertDialog.Builder(this@MainActivity)
-                        .setTitle("Диалог")
-                        .setMessage("Ты:\n$question\n\nKAVERN:\n$answer")
-                        .setPositiveButton("КОПИРОВАТЬ ОТВЕТ") { _, _ ->
-                            val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
-                            clipboard.setPrimaryClip(ClipData.newPlainText("KAVERN", answer))
-                        }
-                        .setNegativeButton("ЗАКРЫТЬ", null)
-                        .show()
-                }
+                .setTitle("История чатов • " + chats.size)
+                .setItems(labels.toTypedArray()) { _, index -> openChat(chats[index]) }
                 .setNegativeButton("ЗАКРЫТЬ", null)
                 .show()
         }
@@ -737,6 +770,10 @@ class MainActivity : Activity() {
                             try {
                                 withContext(Dispatchers.IO) { database.clearAllPersonalData() }
                                 if (!destroyed) {
+                                    activeChatId = database.createChat().id
+                                    getSharedPreferences(PREFERENCES, MODE_PRIVATE).edit()
+                                        .putString(KEY_ACTIVE_CHAT, activeChatId)
+                                        .apply()
                                     chatContent.removeAllViews()
                                     transcriptChars = 0
                                     lastSuccessfulQuestion = null
@@ -1509,7 +1546,7 @@ class MainActivity : Activity() {
             copyButton.isEnabled = true
             status.text = "ЛОКАЛЬНАЯ АНКЕТА • ОЖИДАЮ ОТВЕТЫ"
             activityScope.launch(Dispatchers.IO) {
-                runCatching { database.saveConversation(question, intakePrompt) }
+                runCatching { database.saveConversation(question, intakePrompt, activeChatId) }
             }
             appendProjectInterview()
             return
@@ -1534,9 +1571,9 @@ class MainActivity : Activity() {
                     val finalLocalAnswer = if (localResult.tool == ToolRouter.Tool.TEXT_UTILS || localResult.tool == ToolRouter.Tool.FILE_DOCUMENT || !engine.hasModel) {
                         localResult.output
                     } else {
-                        withContext(Dispatchers.Default) { engine.answer(question, toolContext, 160) }
+                        withContext(Dispatchers.Default) { engine.answer(question, toolContext, 160, activeChatId) }
                     }
-                    withContext(Dispatchers.IO) { database.saveConversation(question, finalLocalAnswer) }
+                    withContext(Dispatchers.IO) { database.saveConversation(question, finalLocalAnswer, activeChatId) }
                     if (!destroyed) {
                         lastSuccessfulQuestion = question
                         lastSuccessfulAnswer = finalLocalAnswer
@@ -1557,7 +1594,7 @@ class MainActivity : Activity() {
                 val webContext = sources.joinToString("\n\n") {
                     "Источник: " + it.title + " (" + it.provider + ")\nURL: " + it.url + "\nФрагмент: " + it.snippet
                 }.take(7000)
-                val memoryContext = withContext(Dispatchers.IO) { database.memoryContext(question, 6) }
+                val memoryContext = withContext(Dispatchers.IO) { database.memoryContext(question, 6, activeChatId) }
                 val remoteResults = withContext(Dispatchers.IO) {
                     onlineAgents.run(question, if (onlineAgents.isMemorySharingEnabled()) memoryContext else "", webContext)
                 }
@@ -1576,7 +1613,8 @@ class MainActivity : Activity() {
                             onlineSearch = useOnlineSearch,
                             externalContext = externalContext,
                             documentName = selectedDocumentName,
-                            documentText = selectedDocumentText
+                            documentText = selectedDocumentText,
+                            chatId = activeChatId
                         ) { stage ->
                             if (!destroyed) status.text = stage
                         }.answer
@@ -1590,18 +1628,18 @@ class MainActivity : Activity() {
                                     SecurityKernel.untrustedBlock(SecurityKernel.TrustSource.DOCUMENT, excerpt, 6_500)
                                 ).filter { it.isNotBlank() }.joinToString("\n\n").take(8_200)
                             } else externalContext
-                            engine.answer(question, localContext)
+                            engine.answer(question, localContext, chatId = activeChatId)
                         }
                     }
                 } else if (successfulAgents.isNotEmpty()) {
                     val remoteAnswer = successfulAgents.joinToString("\n\n") {
                         "АГЕНТ " + it.provider + " (" + it.model + "):\n" + it.answer
                     }
-                    withContext(Dispatchers.IO) { database.saveConversation(question, remoteAnswer) }
+                    withContext(Dispatchers.IO) { database.saveConversation(question, remoteAnswer, activeChatId) }
                     remoteAnswer
                 } else {
                     withContext(Dispatchers.IO) {
-                        engine.answer(question, externalContext.ifBlank { null })
+                        engine.answer(question, externalContext.ifBlank { null }, chatId = activeChatId)
                     }
                 }
 
@@ -1899,6 +1937,7 @@ class MainActivity : Activity() {
         private const val FILE_ATTACHMENT_REQUEST = 404
         private const val PREFERENCES = "pocketbrain_settings"
         private const val KEY_MODEL_PATH = "selected_model_path"
+        private const val KEY_ACTIVE_CHAT = "active_chat_id"
         private const val KEY_AUTO_SPEECH = "auto_speech_enabled"
         private const val KEY_REASONING_EFFORT = "reasoning_effort"
         private const val MAX_TRANSCRIPT_CHARS = 40 * 1024
