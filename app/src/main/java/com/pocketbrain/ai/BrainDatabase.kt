@@ -5,6 +5,14 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 
+data class MemoryRecord(
+    val id: Long,
+    val question: String,
+    val answer: String,
+    val source: String,
+    val createdAt: Long
+)
+
 class BrainDatabase(context: Context) : SQLiteOpenHelper(context, "pocketbrain.db", null, 4) {
     private companion object {
         const val MAX_CONVERSATIONS = 500
@@ -342,6 +350,62 @@ class BrainDatabase(context: Context) : SQLiteOpenHelper(context, "pocketbrain.d
     fun memoryCount(): Int {
         readableDatabase.rawQuery("SELECT COUNT(*) FROM memories", null).use {
             return if (it.moveToFirst()) it.getInt(0) else 0
+        }
+    }
+
+    fun recentMemories(limit: Int = 50): List<MemoryRecord> {
+        val safeLimit = limit.coerceIn(1, 100)
+        return readableDatabase.rawQuery(
+            "SELECT id, question, answer, source, created_at FROM memories ORDER BY created_at DESC, id DESC LIMIT ?",
+            arrayOf(safeLimit.toString())
+        ).use { c ->
+            buildList {
+                while (c.moveToNext()) add(
+                    MemoryRecord(c.getLong(0), c.getString(1), c.getString(2), c.getString(3), c.getLong(4))
+                )
+            }
+        }
+    }
+
+    /** Updates the database row and its FTS entry atomically. */
+    fun updateMemory(id: Long, question: String, answer: String): Boolean {
+        val safeQuestion = question.trim().take(4000)
+        val safeAnswer = answer.trim().take(8000)
+        if (safeQuestion.isBlank()) return false
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            val values = ContentValues().apply {
+                put("question", safeQuestion)
+                put("answer", safeAnswer)
+            }
+            val changed = db.update("memories", values, "id = ?", arrayOf(id.toString()))
+            if (changed == 0) return false
+            db.delete("memory_search", "docid = ?", arrayOf(id.toString()))
+            val indexed = ContentValues().apply {
+                put("docid", id)
+                put("question", safeQuestion)
+                put("answer", safeAnswer)
+            }
+            db.insertOrThrow("memory_search", null, indexed)
+            db.setTransactionSuccessful()
+            return true
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    /** Deletes one memory and its corresponding FTS entry atomically. */
+    fun deleteMemory(id: Long): Boolean {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            db.delete("memory_search", "docid = ?", arrayOf(id.toString()))
+            val deleted = db.delete("memories", "id = ?", arrayOf(id.toString())) > 0
+            db.setTransactionSuccessful()
+            return deleted
+        } finally {
+            db.endTransaction()
         }
     }
 
