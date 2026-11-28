@@ -228,6 +228,21 @@ class BrainDatabase(context: Context) : SQLiteOpenHelper(context, "pocketbrain.d
         val safeQuestion = question.trim().take(4000)
         if (safeQuestion.isBlank()) return
         val safeAnswer = answer.trim().take(8000)
+        val existing = db.rawQuery(
+            "SELECT id, source FROM memories WHERE lower(trim(question)) = lower(trim(?)) " +
+                "AND lower(trim(answer)) = lower(trim(?)) ORDER BY created_at DESC LIMIT 1",
+            arrayOf(safeQuestion, safeAnswer)
+        ).use { cursor ->
+            if (cursor.moveToFirst()) cursor.getLong(0) to cursor.getString(1) else null
+        }
+        if (existing != null) {
+            val values = ContentValues().apply {
+                put("created_at", maxOf(createdAt, System.currentTimeMillis()))
+                put("source", if (source == "explicit" || existing.second == "explicit") "explicit" else existing.second)
+            }
+            db.update("memories", values, "id = ?", arrayOf(existing.first.toString()))
+            return
+        }
         val values = ContentValues().apply {
             put("question", safeQuestion); put("answer", safeAnswer)
             put("source", source.take(40)); put("created_at", createdAt)
