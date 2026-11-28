@@ -42,6 +42,12 @@ class MemoryEngineTest {
         assertTrue(old !in active)
     }
 
+    @Test fun assistantAnswerTopicsDoNotBroadenCorrectionScope() {
+        val old = entry("Пользователь использует Android телефон", time = 1)
+        val correction = entry("Исправление: проект Kavern", "Пользователь использует Android телефон", time = 2)
+        assertTrue(old in MemoryEngine.activeEntries(listOf(old, correction)))
+    }
+
     @Test fun correctionDoesNotHideEntryWithOnlyOneSharedTopicToken() {
         val old = entry("Пользователь предпочитает Kotlin")
         val correction = entry("Уточнение: Kotlin")
