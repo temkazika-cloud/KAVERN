@@ -44,8 +44,8 @@ internal object AgentRequestRules {
             listOf("исправь", "почини", "отладь", "ошибка", "не работает", "fix ", "debug").any(q::contains) -> Intent.DEBUG
             listOf("сравни", "сравнение", "compare", "разница между").any(q::contains) -> Intent.COMPARE
             listOf("суммируй", "кратко изложи", "сделай выжимку", "summarize").any(q::contains) -> Intent.SUMMARIZE
-            listOf("создай", "сделай", "разработай", "напиши", "реализуй", "build ", "create ").any(q::contains) -> Intent.CREATE
             listOf("найди", "исследуй", "последние новости", "источники", "research", "актуальн").any(q::contains) -> Intent.RESEARCH
+            listOf("создай", "сделай", "разработай", "напиши", "реализуй", "build ", "create ").any(q::contains) -> Intent.CREATE
             listOf("объясни", "расскажи", "почему", "как работает", "explain").any(q::contains) -> Intent.EXPLAIN
             else -> Intent.CHAT
         }
