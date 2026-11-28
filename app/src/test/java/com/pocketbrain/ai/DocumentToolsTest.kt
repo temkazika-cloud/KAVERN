@@ -25,6 +25,32 @@ class DocumentToolsTest {
         assertTrue(result.length <= 7_000)
     }
 
+    @Test fun analysisCommandRetrievesRelevantPassagesFromTheWholeDocument() {
+        val prefix = "General introduction with unrelated material. ".repeat(180)
+        val document = prefix + "\n\nTHERMAL THROTTLING: the GPU reduces clock speed when sustained temperature rises.\n\n" +
+            "Appendix with unrelated notes. ".repeat(100)
+
+        val result = DocumentTools.execute(
+            "прочитай документ для анализа: объясни thermal throttling GPU",
+            "manual.txt",
+            document
+        )!!
+
+        assertTrue(result.contains("Цель анализа:"))
+        assertTrue(result.contains("THERMAL THROTTLING"))
+        assertTrue(result.contains("Выдержки выбраны поиском по всему документу"))
+        assertFalse(result.contains("Передано символов: 6000 из"))
+        assertTrue(result.length <= 7_000)
+    }
+
+    @Test fun analysisCommandWithoutQueryKeepsBackwardCompatibleBeginningExcerpt() {
+        val document = "start " + "x".repeat(8_000)
+        val result = DocumentTools.execute("прочитай документ для анализа", "large.txt", document)!!
+
+        assertTrue(result.contains("Передано символов: 6000 из 8006"))
+        assertTrue(result.contains("[Документ сокращён"))
+    }
+
     @Test fun listsHeadingsAndDocumentStats() {
         assertTrue(DocumentTools.execute("заголовки документа", null, sample)!!.contains("1: # REPORT"))
         assertTrue(DocumentTools.execute("статистика документа", "notes.txt", sample)!!.contains("Файл: notes.txt"))
