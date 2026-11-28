@@ -112,4 +112,13 @@ class SecurityKernelTest {
     fun modelOutputRemovesNullBytesAndIsBounded() {
         assertEquals("abcd", SecurityKernel.boundModelOutput("ab\u0000cdef", 4))
     }
+    @Test
+    fun redactsGitHubAndGitLabTokenFormatsExactlyOnce() {
+        val tokens = listOf("ghp_" + "A".repeat(30), "github_pat_" + "B".repeat(30), "glpat-" + "C".repeat(24))
+        val result = SecurityKernel.redactSecrets(tokens.joinToString(" "))
+        assertEquals(3, result.redactions)
+        tokens.forEach { assertFalse(result.text.contains(it)) }
+        assertEquals(3, Regex("\\[REDACTED_(?:GITHUB|GITLAB)_TOKEN\\]").findAll(result.text).count())
+    }
+
 }
