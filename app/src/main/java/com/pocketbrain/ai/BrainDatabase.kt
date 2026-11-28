@@ -244,34 +244,36 @@ class BrainDatabase(context: Context) : SQLiteOpenHelper(context, "pocketbrain.d
         if (terms.isEmpty()) return ""
         val safeLimit = limit.coerceIn(1, 10)
         val match = MemoryQueryRules.ftsExpression(terms)
-        return try {
+        val candidates = try {
             readableDatabase.rawQuery(
-                "SELECT m.question, m.answer, m.source FROM memories m JOIN memory_search ON memory_search.docid = m.id WHERE memory_search MATCH ? ORDER BY m.created_at DESC LIMIT ?",
-                arrayOf(match, safeLimit.toString())
+                "SELECT m.question, m.answer, m.source, m.created_at FROM memories m JOIN memory_search ON memory_search.docid = m.id WHERE memory_search MATCH ? ORDER BY m.created_at DESC LIMIT 40",
+                arrayOf(match)
             ).use { c ->
-                buildString {
-                    while (c.moveToNext()) {
-                        append("[").append(c.getString(2)).append("] ").append(c.getString(0))
-                        if (c.getString(1).isNotBlank()) append("\n").append(c.getString(1))
-                        append("\n")
-                    }
+                buildList {
+                    while (c.moveToNext()) add(
+                        MemoryRetrievalRules.Candidate(c.getString(0), c.getString(1), c.getString(2), c.getLong(3))
+                    )
                 }
-            }.take(5000)
+            }
         } catch (_: Exception) {
             val clauses = terms.joinToString(" OR ") { "question LIKE ? OR answer LIKE ?" }
             val args = terms.flatMap { listOf("%$it%", "%$it%") }.toTypedArray()
             readableDatabase.rawQuery(
-                "SELECT question, answer, source FROM memories WHERE $clauses ORDER BY created_at DESC LIMIT $safeLimit", args
+                "SELECT question, answer, source, created_at FROM memories WHERE $clauses ORDER BY created_at DESC LIMIT 40", args
             ).use { c ->
-                buildString {
-                    while (c.moveToNext()) {
-                        append("[").append(c.getString(2)).append("] ").append(c.getString(0))
-                        if (c.getString(1).isNotBlank()) append("\n").append(c.getString(1))
-                        append("\n")
-                    }
+                buildList {
+                    while (c.moveToNext()) add(
+                        MemoryRetrievalRules.Candidate(c.getString(0), c.getString(1), c.getString(2), c.getLong(3))
+                    )
                 }
-            }.take(5000)
+            }
         }
+        return MemoryRetrievalRules.rank(query, candidates, safeLimit).joinToString("\n") { memory ->
+            buildString {
+                append("[").append(memory.source).append("] ").append(memory.question)
+                if (memory.answer.isNotBlank()) append("\n").append(memory.answer)
+            }
+        }.take(5000)
     }
 
     fun memoryContext(query: String, limit: Int = 6): String {
