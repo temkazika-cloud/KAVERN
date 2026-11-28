@@ -225,7 +225,7 @@ class BrainDatabase(context: Context) : SQLiteOpenHelper(context, "pocketbrain.d
         }
     }
 
-    fun saveMemoryCandidates(sourceQuestion: String, candidates: List<MemoryCandidateExtractor.Candidate>): Int {
+    internal fun saveMemoryCandidates(sourceQuestion: String, candidates: List<MemoryCandidateExtractor.Candidate>): Int {
         if (sourceQuestion.isBlank() || candidates.isEmpty()) return 0
         val db = writableDatabase
         var inserted = 0
