@@ -62,11 +62,11 @@ internal object MemoryEngine {
         val superseded = mutableSetOf<Entry>()
 
         for (correction in corrections) {
-            val correctionTerms = tokens(correction.text)
+            val correctionTerms = tokens(correction.question)
             if (correctionTerms.size < 2) continue
             for (older in ordered) {
                 if (older.createdAt >= correction.createdAt || older == correction) continue
-                val olderTerms = tokens(older.text)
+                val olderTerms = tokens(older.question)
                 val sharedTopics = correctionTerms.intersect(olderTerms)
                 val smallerTopicSet = minOf(correctionTerms.size, olderTerms.size)
                 val topicCoverage = if (smallerTopicSet == 0) 0.0
