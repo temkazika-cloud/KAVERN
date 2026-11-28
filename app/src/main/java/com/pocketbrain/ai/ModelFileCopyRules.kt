@@ -18,7 +18,8 @@ internal object ModelFileCopyRules {
         while (true) {
             if (isCancelled()) throw java.util.concurrent.CancellationException("Копирование модели отменено.")
             val remaining = maxBytes - copied
-            val count = input.read(buffer, 0, minOf(buffer.size.toLong(), remaining + 1L).toInt())
+            val readLength = if (remaining >= buffer.size.toLong()) buffer.size else (remaining + 1L).toInt()
+            val count = input.read(buffer, 0, readLength)
             if (count < 0) break
             // A blocking read may return after cancellation was requested. Check
             // again before writing that newly-read chunk to the staged output.
