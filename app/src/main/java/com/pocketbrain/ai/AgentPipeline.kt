@@ -3,6 +3,7 @@ package com.pocketbrain.ai
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
@@ -95,6 +96,10 @@ class AgentPipeline(
             }
 
             val orderedTasks = AgentIntelligenceRules.topologicalOrder(tasks)
+            val taskRuntime = AgentTaskRuntime(
+                orderedTasks.map { AgentPlanIntegrity.TaskNode(it.id, it.dependsOn) }
+            )
+            taskRuntime.refresh()
             val chunks = orderedTasks.chunked(2)
             val reviewVerdicts = mutableListOf<String>()
             val taskResults = linkedMapOf<String, String>()
@@ -107,72 +112,78 @@ class AgentPipeline(
                 val chunkOutputs = mutableListOf<String>()
 
                 for (task in chunk) {
-                    val deterministicTool = ToolRouter.select(task.input)
-                    val selectedTool = if (deterministicTool != ToolRouter.Tool.NONE) {
-                        deterministicTool
-                    } else {
-                        val selectionText = withContext(Dispatchers.Default) {
-                            engine.generateRole(
-                                TOOL_SELECTOR_PROMPT,
-                                SecurityKernel.untrustedBlock(
-                                    SecurityKernel.TrustSource.AGENT,
-                                    "Пользовательская задача: $safeQuestion\nПодзадача: ${task.input}",
-                                    1800
-                                ),
-                                64
-                            )
-                        }
-                        ToolRouter.parseModelChoice(selectionText)
+                    attemptLoop@ while (true) {
+                    check(taskRuntime.start(task.id)) {
+                        "Agent task ${task.id} is not ready (state=${taskRuntime.state(task.id)})"
                     }
-                    val localResult = withContext(Dispatchers.Default) {
-                        ToolRouter.execute(task.input, selectedTool, documentName, documentText)
-                    }
-                    val output = if (localResult?.tool == ToolRouter.Tool.TEXT_UTILS) {
-                        onStage("ИНСТРУМЕНТ: TEXT UTILITIES • ВОЗВРАЩАЮ ТОЧНЫЙ РЕЗУЛЬТАТ")
-                        localResult.output
-                    } else if (localResult != null) {
-                        onStage("ИНСТРУМЕНТ: ${ToolRouter.toolName(localResult.tool).uppercase()} • ПЕРЕДАЮ РЕЗУЛЬТАТ МОДЕЛИ")
-                        val toolContext = SecurityKernel.untrustedBlock(
-                            if (localResult.tool == ToolRouter.Tool.FILE_DOCUMENT) SecurityKernel.TrustSource.DOCUMENT else SecurityKernel.TrustSource.AGENT,
-                            "Инструмент: ${ToolRouter.toolName(localResult.tool)}\nВход: ${task.input}\nВыход: ${localResult.output}",
-                            if (localResult.tool == ToolRouter.Tool.FILE_DOCUMENT) 7_000 else 2_400
-                        )
-                        withContext(Dispatchers.Default) {
-                            engine.generateRole(
-                                WORKER_PROMPT,
-                                "Встроенный инструмент уже обработал часть задачи. Используй его вывод как вспомогательные данные; " +
-                                    "не подменяй и не выдумывай результат, но можешь пояснить ограничения или обнаружить ошибку. " +
-                                    "Инструмент не выполнял произвольный код и не обращался к сети.\n" +
-                                    "Исходная задача пользователя: ${safeQuestion}\nЗадача этапа: ${task.input}\n" +
-                                    toolContext,
-                                AgentIntelligenceRules.workerTokenBudget(task, effort, safeQuestion)
+                    var persistenceStarted = false
+                    try {
+                        val deterministicTool = ToolRouter.select(task.input)
+                        val selectedTool = if (deterministicTool != ToolRouter.Tool.NONE) {
+                            deterministicTool
+                        } else {
+                            val selectionText = withContext(Dispatchers.Default) {
+                                engine.generateRole(
+                                    TOOL_SELECTOR_PROMPT,
+                                    SecurityKernel.untrustedBlock(
+                                        SecurityKernel.TrustSource.AGENT,
+                                        "Пользовательская задача: $safeQuestion\nПодзадача: ${task.input}",
+                                        1800
+                                    ),
+                                    64
+                                )
+                            }
+                            ToolRouter.parseModelChoice(selectionText)
+                        }
+                        val localResult = withContext(Dispatchers.Default) {
+                            ToolRouter.execute(task.input, selectedTool, documentName, documentText)
+                        }
+                        val output = if (localResult?.tool == ToolRouter.Tool.TEXT_UTILS) {
+                            onStage("ИНСТРУМЕНТ: TEXT UTILITIES • ВОЗВРАЩАЮ ТОЧНЫЙ РЕЗУЛЬТАТ")
+                            localResult.output
+                        } else if (localResult != null) {
+                            onStage("ИНСТРУМЕНТ: ${ToolRouter.toolName(localResult.tool).uppercase()} • ПЕРЕДАЮ РЕЗУЛЬТАТ МОДЕЛИ")
+                            val toolContext = SecurityKernel.untrustedBlock(
+                                if (localResult.tool == ToolRouter.Tool.FILE_DOCUMENT) SecurityKernel.TrustSource.DOCUMENT else SecurityKernel.TrustSource.AGENT,
+                                "Инструмент: ${ToolRouter.toolName(localResult.tool)}\nВход: ${task.input}\nВыход: ${localResult.output}",
+                                if (localResult.tool == ToolRouter.Tool.FILE_DOCUMENT) 7_000 else 2_400
                             )
-                        }
-                    } else {
-                        val dependencyContext = buildString {
-                            task.dependsOn.mapNotNull { taskResults[it] }.forEach {
-                                append(it).append("\n")
+                            withContext(Dispatchers.Default) {
+                                engine.generateRole(
+                                    WORKER_PROMPT,
+                                    "Встроенный инструмент уже обработал часть задачи. Используй его вывод как вспомогательные данные; " +
+                                        "не подменяй и не выдумывай результат, но можешь пояснить ограничения или обнаружить ошибку. " +
+                                        "Инструмент не выполнял произвольный код и не обращался к сети.\n" +
+                                        "Исходная задача пользователя: ${safeQuestion}\nЗадача этапа: ${task.input}\n" +
+                                        toolContext,
+                                    AgentIntelligenceRules.workerTokenBudget(task, effort, safeQuestion)
+                                )
                             }
-                            if (verifiedChunks.isNotEmpty()) {
-                                append("Уже проверенные предыдущие этапы:\n")
-                                append(verifiedChunks.joinToString("\n\n").take(900))
+                        } else {
+                            val dependencyContext = buildString {
+                                task.dependsOn.mapNotNull { taskResults[it] }.forEach {
+                                    append(it).append("\n")
+                                }
+                                if (verifiedChunks.isNotEmpty()) {
+                                    append("Уже проверенные предыдущие этапы:\n")
+                                    append(verifiedChunks.joinToString("\n\n").take(900))
+                                }
                             }
-                        }
-                        val evidence = if (onlineSearch && task.type == "wikipedia") {
-                            if (safeExternalContext.isNotBlank()) {
-                                safeExternalContext
-                            } else {
-                                val queries = AgentQualityRules.researchQueries(task.input)
-                                val found = try {
-                                    buildList<WebSource> {
-                                        for (query in queries) {
-                                            val batch = withContext(Dispatchers.IO) {
-                                                WebSearch.search(query, 5)
+                            val evidence = if (onlineSearch && task.type == "wikipedia") {
+                                if (safeExternalContext.isNotBlank()) {
+                                    safeExternalContext
+                                } else {
+                                    val queries = AgentQualityRules.researchQueries(task.input)
+                                    val found = try {
+                                        buildList<WebSource> {
+                                            for (query in queries) {
+                                                val batch = withContext(Dispatchers.IO) {
+                                                    WebSearch.search(query, 5)
+                                                }
+                                                addAll(batch)
                                             }
-                                            addAll(batch)
                                         }
-                                    }
-                                } catch (cancelled: CancellationException) {
+                                    } catch (cancelled: CancellationException) {
                                     throw cancelled
                                 } catch (_: Exception) {
                                     emptyList()
@@ -235,10 +246,39 @@ class AgentPipeline(
                         }
                     }
                     val boundedOutput = SecurityKernel.boundModelOutput(output, 1400)
-                    taskResults[task.id] = boundedOutput
-                    chunkOutputs.add("Пункт: ${task.input}\nРезультат: $boundedOutput")
+                    persistenceStarted = true
                     withContext(Dispatchers.IO) {
                         database.savePipelineStep(runId, task.id, task.type, boundedOutput)
+                    }
+                    taskResults[task.id] = boundedOutput
+                    chunkOutputs.add("Пункт: ${task.input}\nРезультат: $boundedOutput")
+                    check(taskRuntime.finish(task.id, success = true)) {
+                        "Agent task ${task.id} could not transition to SUCCEEDED"
+                    }
+                    } catch (cancelled: CancellationException) {
+                        taskRuntime.cancel(task.id)
+                        throw cancelled
+                    } catch (error: Exception) {
+                        taskRuntime.finish(task.id, success = false)
+                        if (!persistenceStarted &&
+                            taskRuntime.retry(
+                                task.id,
+                                alternativeAvailable = false,
+                                failureMessage = error.message ?: error::class.java.simpleName
+                            ) == AgentExecutionRules.Retry.RETRY
+                        ) {
+                            onStage("ВРЕМЕННАЯ ОШИБКА: ПОВТОРЯЮ ЗАДАЧУ ${task.id}")
+                            try {
+                                delay(AgentExecutionRules.retryDelayMillis(taskRuntime.attemptCount(task.id)))
+                            } catch (cancelled: CancellationException) {
+                                taskRuntime.cancel(task.id)
+                                throw cancelled
+                            }
+                            continue@attemptLoop
+                        }
+                        throw error
+                    }
+                    break
                     }
                 }
 

@@ -13,7 +13,7 @@ internal object AgentExecutionRules {
 
     // Hard bounds prevent the local agent from looping indefinitely on failing tools.
     const val MAX_ATTEMPTS_PER_TASK = 2
-    const val MAX_TOTAL_TOOL_CALLS = 8
+    const val MAX_TOTAL_TASK_ATTEMPTS = 8
     const val MAX_TASK_INPUT_CHARS = 2400
 
     fun classifyFailure(message: String): Failure {
@@ -31,13 +31,18 @@ internal object AgentExecutionRules {
         require(attempt >= 1)
         return when {
             failure == Failure.TRANSIENT && attempt < MAX_ATTEMPTS_PER_TASK ->
-                ExecutionDecision(Retry.RETRY, 0, "Повтор допустим только для временной ошибки; задержка управляется вызывающим кодом.")
+                ExecutionDecision(Retry.RETRY, retryDelayMillis(attempt), "Повтор допустим только для временной ошибки с ограниченной задержкой.")
             failure == Failure.TOOL_UNAVAILABLE && alternativeAvailable ->
                 ExecutionDecision(Retry.REPLAN, 0, "Инструмент недоступен; выбери альтернативный путь.")
             failure == Failure.UNKNOWN && alternativeAvailable && attempt == 1 ->
                 ExecutionDecision(Retry.REPLAN, 0, "Причина неизвестна; один раз попробуй альтернативный инструмент.")
             else -> ExecutionDecision(Retry.STOP, 0, "Повтор не разрешён; сообщи о причине без выдумывания результата.")
         }
+    }
+
+    fun retryDelayMillis(attempt: Int): Long {
+        require(attempt >= 1)
+        return (250L shl (attempt - 1).coerceAtMost(3)).coerceAtMost(2_000L)
     }
 
     fun dependencyReady(taskIds: Set<String>, completedIds: Set<String>, dependencies: List<String>): Boolean =
