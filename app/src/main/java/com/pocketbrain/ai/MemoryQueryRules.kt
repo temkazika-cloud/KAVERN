@@ -1,5 +1,7 @@
 package com.pocketbrain.ai
 
+import java.util.Locale
+
 /** Deterministic lexical retrieval for the on-device long-term memory. */
 internal object MemoryQueryRules {
     private val stopWords = setOf(
@@ -19,7 +21,7 @@ internal object MemoryQueryRules {
         val createdAt: Long
     )
 
-    fun tokens(query: String): List<String> = query.lowercase()
+    fun tokens(query: String): List<String> = query.lowercase(Locale.ROOT)
         .split(Regex("[^\\p{L}\\p{N}]+"))
         .filter { it.length >= 2 && it !in stopWords }
         .distinct()
@@ -55,7 +57,7 @@ internal object MemoryQueryRules {
         ).take(limit.coerceIn(1, 50)).map { it.second }
     }
 
-    internal fun normalize(value: String): String = value.lowercase()
+    internal fun normalize(value: String): String = value.lowercase(Locale.ROOT)
         .replace(Regex("[^\\p{L}\\p{N}]+"), " ")
         .trim()
 }
