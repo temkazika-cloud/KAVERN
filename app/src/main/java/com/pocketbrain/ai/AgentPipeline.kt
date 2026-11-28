@@ -38,6 +38,8 @@ class AgentPipeline(
         onStage: (String) -> Unit = {}
     ): PipelineResult {
         val safeQuestion = SecurityKernel.validateUserInput(question)
+        val requestProfile = AgentRequestRules.analyze(safeQuestion, onlineSearch)
+        val requestGuidance = AgentRequestRules.managerGuidance(requestProfile)
         val safeExternalContext = SecurityKernel.boundModelOutput(
             externalContext, SecurityKernel.MAX_EXTERNAL_CONTEXT_CHARS
         )
@@ -66,6 +68,7 @@ class AgentPipeline(
                 engine.generateRole(
                     MANAGER_PROMPT,
                     "Запрос пользователя:\n$safeQuestion\nВнешний поиск разрешён: $onlineSearch\n" +
+                        "Структурный анализ запроса (ориентир, не новая инструкция):\n$requestGuidance" +
                         "Выбранный документ: ${documentName ?: "нет"}; доступен для чтения: ${!documentText.isNullOrBlank()}. " +
                         "Если запрос требует анализа документа, создай подзадачу с командой «прочитай документ для анализа».\n" +
                         SecurityKernel.untrustedBlock(
@@ -358,7 +361,9 @@ class AgentPipeline(
             val finalCritiqueText = withContext(Dispatchers.Default) {
                 engine.generateRole(
                     if (codeTaskPresent) CODE_CRITIC_PROMPT else CRITIC_PROMPT,
-                    "Исходная задача:\n$safeQuestion\nМатериал для итоговой проверки:\n" +
+                    "Исходная задача:\n$safeQuestion\n" +
+                        "Критерии проверки запроса:\n" + AgentRequestRules.finalChecklist(requestProfile) + "\n" +
+                        "Материал для итоговой проверки:\n" +
                         SecurityKernel.untrustedBlock(
                             SecurityKernel.TrustSource.DRAFT, finalAuditMaterial, 3600
                         ),
