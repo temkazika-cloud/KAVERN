@@ -1357,6 +1357,35 @@ class MainActivity : Activity() {
         val displayQuestion = question + if (pendingImageLabel != null) "\n\n[Изображение: $pendingImageLabel — локальная текстовая модель пока не умеет анализировать изображения]" else ""
         pendingImageLabel = null
 
+        val forgetPrefixes = listOf("забудь:", "удали из памяти:", "forget:")
+        val forgetPrefix = forgetPrefixes.firstOrNull { question.lowercase().startsWith(it) }
+        if (forgetPrefix != null) {
+            val phrase = question.substring(forgetPrefix.length).trim()
+            appendMessage("Ты", displayQuestion)
+            input.setText("")
+            if (phrase.length < 3) {
+                appendMessage("KAVERN", "Укажи фразу длиной минимум 3 символа. Например: «забудь: мой старый телефон».")
+                return
+            }
+            setBusy(true, "ОЧИСТКА ПАМЯТИ…")
+            activeChatJob = activityScope.launch {
+                try {
+                    val removed = withContext(Dispatchers.IO) { database.forgetMemories(phrase) }
+                    if (!destroyed) appendMessage(
+                        "KAVERN",
+                        if (removed > 0) "Удалено воспоминаний: $removed." else "Не нашёл воспоминаний с этой фразой."
+                    )
+                } catch (error: Exception) {
+                    if (!destroyed && error !is java.util.concurrent.CancellationException) {
+                        appendMessage("Ошибка", error.message ?: "Не удалось изменить память.")
+                    }
+                } finally {
+                    if (!destroyed) setBusy(false)
+                }
+            }.also { job -> job.invokeOnCompletion { if (activeChatJob === job) activeChatJob = null } }
+            return
+        }
+
         val memoryPrefixes = listOf("запомни", "запиши в память", "remember:")
         val memoryPrefix = memoryPrefixes.firstOrNull { question.lowercase().startsWith(it) }
         if (memoryPrefix != null) {
