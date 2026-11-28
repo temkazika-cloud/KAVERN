@@ -11,6 +11,11 @@ class AgentExecutionRulesTest {
         assertEquals(AgentExecutionRules.Failure.UNKNOWN, AgentExecutionRules.classifyFailure("unexpected failure"))
     }
 
+    @Test fun failureClassificationIsCaseInsensitive() {
+        assertEquals(AgentExecutionRules.Failure.TRANSIENT, AgentExecutionRules.classifyFailure("REQUEST TIMEOUT"))
+        assertEquals(AgentExecutionRules.Failure.PERMISSION, AgentExecutionRules.classifyFailure("PERMISSION DENIED"))
+    }
+
     @Test fun boundedRetryPolicyStopsAndReplans() {
         assertEquals(AgentExecutionRules.Retry.RETRY, AgentExecutionRules.decision(AgentExecutionRules.Failure.TRANSIENT, 1, false).retry)
         assertEquals(AgentExecutionRules.Retry.STOP, AgentExecutionRules.decision(AgentExecutionRules.Failure.TRANSIENT, 2, false).retry)
