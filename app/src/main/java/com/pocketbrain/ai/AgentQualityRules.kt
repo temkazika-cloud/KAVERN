@@ -183,6 +183,22 @@ internal object AgentQualityRules {
         return SecurityKernel.untrustedBlock(SecurityKernel.TrustSource.WEB, body, 2400)
     }
 
+    /** Build a deterministic, user-visible bibliography from the exact evidence used. */
+    fun formatSourceReferences(sources: List<WebSource>, maxSources: Int = 12): String {
+        require(maxSources in 1..20)
+        val unique = deduplicateEvidence(filterSafeEvidence(sources)).take(maxSources)
+        if (unique.isEmpty()) return ""
+        return buildString {
+            append("ИСТОЧНИКИ\n")
+            unique.forEachIndexed { index, source ->
+                append("[").append(index + 1).append("] ")
+                    .append(source.title.replace(Regex("\\s+"), " ").take(180))
+                    .append("\\n").append(source.url.take(1000))
+                    .append("\\n")
+            }
+        }.trimEnd()
+    }
+
     // 15. Detect high-risk code patterns for an explicit final review warning.
     fun codeRiskFlags(code: String): CodeRisk {
         val flags = linkedSetOf<String>()
