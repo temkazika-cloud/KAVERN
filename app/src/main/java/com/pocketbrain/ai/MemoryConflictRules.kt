@@ -30,7 +30,7 @@ internal object MemoryConflictRules {
             .map { it.value }.filterNot { it in stopWords }.toSet()
 
     fun isExplicitCorrection(entry: Entry): Boolean =
-        correctionMarkers.any { it.containsMatchIn(entry.text) }
+        correctionMarkers.any { it.containsMatchIn(entry.question) }
 
     /** Returns only active entries; it never edits or deletes stored memory. */
     fun activeEntries(entries: List<Entry>): List<Entry> {
