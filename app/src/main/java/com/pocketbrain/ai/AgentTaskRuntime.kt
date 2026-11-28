@@ -9,8 +9,8 @@ internal class AgentTaskRuntime(nodes: List<AgentPlanIntegrity.TaskNode>) {
     init { require(AgentPlanIntegrity.validate(graph).valid) { AgentPlanIntegrity.validate(graph).errors.joinToString("; ") } }
     fun state(id:String)=states[id]
     fun attemptCount(id:String)=attempts[id] ?: 0
-    fun callsUsed()=toolCalls
-    fun callsRemaining()=(AgentExecutionRules.MAX_TOTAL_TOOL_CALLS-toolCalls).coerceAtLeast(0)
+    fun attemptsUsed()=toolCalls
+    fun attemptsRemaining()=(AgentExecutionRules.MAX_TOTAL_TASK_ATTEMPTS-toolCalls).coerceAtLeast(0)
     fun refresh():List<String> {
         val done=states.filterValues { it==AgentPlanIntegrity.State.SUCCEEDED }.keys
         val failed=states.filterValues { it==AgentPlanIntegrity.State.FAILED || it==AgentPlanIntegrity.State.BLOCKED || it==AgentPlanIntegrity.State.CANCELLED }.keys
@@ -21,7 +21,7 @@ internal class AgentTaskRuntime(nodes: List<AgentPlanIntegrity.TaskNode>) {
         return states.filterValues { it==AgentPlanIntegrity.State.READY }.keys.toList()
     }
     fun start(id:String):Boolean {
-        if(callsRemaining()<=0 || states[id]!=AgentPlanIntegrity.State.READY || (attempts[id] ?: 0)>=AgentExecutionRules.MAX_ATTEMPTS_PER_TASK) return false
+        if(attemptsRemaining()<=0 || states[id]!=AgentPlanIntegrity.State.READY || (attempts[id] ?: 0)>=AgentExecutionRules.MAX_ATTEMPTS_PER_TASK) return false
         if(!AgentPlanIntegrity.transition(AgentPlanIntegrity.State.READY,AgentPlanIntegrity.State.RUNNING)) return false
         attempts[id]=(attempts[id] ?: 0)+1; toolCalls++; states[id]=AgentPlanIntegrity.State.RUNNING; return true
     }
@@ -32,7 +32,7 @@ internal class AgentTaskRuntime(nodes: List<AgentPlanIntegrity.TaskNode>) {
         states[id]=target; refresh(); return true
     }
     fun retry(id:String,alternativeAvailable:Boolean,failureMessage:String):AgentExecutionRules.Retry {
-        if(states[id]!=AgentPlanIntegrity.State.FAILED || callsRemaining()<=0) return AgentExecutionRules.Retry.STOP
+        if(states[id]!=AgentPlanIntegrity.State.FAILED || attemptsRemaining()<=0) return AgentExecutionRules.Retry.STOP
         val decision=AgentExecutionRules.decision(AgentExecutionRules.classifyFailure(failureMessage),attempts[id] ?: 0,alternativeAvailable)
         if(decision.retry==AgentExecutionRules.Retry.RETRY && (attempts[id] ?: 0)<AgentExecutionRules.MAX_ATTEMPTS_PER_TASK) states[id]=AgentPlanIntegrity.State.READY
         return decision.retry
