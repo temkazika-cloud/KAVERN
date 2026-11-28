@@ -4,17 +4,40 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <path android:fillColor="#090A10" android:pathData="M0,0 H108 V108 H0 Z" />
-    <path
-        android:fillColor="#713BFF"
-        android:pathData="M18,30 L47,9 L68,9 L39,30 L58,49 L87,28 L98,39 L58,69 L26,38 Z" />
-    <path
-        android:fillColor="#8B5CFF"
-        android:pathData="M10,53 L31,33 L43,45 L28,59 L48,79 L78,58 L90,70 L49,99 L10,60 Z" />
-    <path
-        android:fillColor="#5420D8"
-        android:pathData="M48,9 L68,9 L98,39 L87,50 L58,22 L39,36 L28,25 Z" />
-    <path
-        android:fillColor="#090A10"
-        android:pathData="M39,30 L58,49 L69,41 L80,52 L58,69 L26,38 Z" />
+
+    <path android:fillColor="#090711" android:pathData="M0,0 H108 V108 H0 Z" />
+
+    <!-- Left upright: bright front face and deep-violet side facet. -->
+    <path android:fillColor="#A52BFF"
+        android:pathData="M19,35 L37,25 L37,83 L19,73 Z" />
+    <path android:fillColor="#6414D9"
+        android:pathData="M19,35 L25,32 L25,76 L19,73 Z" />
+
+    <!-- Upper folded panel. -->
+    <path android:fillColor="#A92CFF"
+        android:pathData="M42,18 L56,9 L76,22 L43,41 Z" />
+    <path android:fillColor="#7620F0"
+        android:pathData="M56,9 L76,22 L70,26 L49,14 Z" />
+
+    <!-- Main diagonal K ribbon. -->
+    <path android:fillColor="#9A22FF"
+        android:pathData="M42,46 L79,27 L91,36 L58,55 L91,74 L78,83 L42,62 Z" />
+    <path android:fillColor="#6814E8"
+        android:pathData="M42,46 L49,42 L63,50 L58,55 L91,74 L84,79 L49,59 L42,62 Z" />
+    <path android:fillColor="#B33CFF"
+        android:pathData="M42,46 L79,27 L85,31 L49,51 Z" />
+
+    <!-- Separate right-facing triangular facet. -->
+    <path android:fillColor="#8D20F5"
+        android:pathData="M68,54 L91,42 L91,67 Z" />
+    <path android:fillColor="#5A16D6"
+        android:pathData="M68,54 L75,57 L91,67 L84,70 Z" />
+
+    <!-- Lower folded panels complete the fragmented geometric mark. -->
+    <path android:fillColor="#A52BFF"
+        android:pathData="M42,66 L59,76 L59,98 L42,88 Z" />
+    <path android:fillColor="#7620E8"
+        android:pathData="M59,80 L76,90 L61,99 Z" />
+    <path android:fillColor="#5D16D4"
+        android:pathData="M42,66 L49,70 L49,92 L42,88 Z" />
 </vector>
