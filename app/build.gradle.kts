@@ -46,6 +46,9 @@ android {
 
 dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+    // Bundled ML Kit models run without a network connection after installation.
+    implementation("com.google.mlkit:image-labeling:17.0.9")
+    implementation("com.google.mlkit:object-detection:17.0.2")
     testImplementation("junit:junit:4.13.2")
     // Android framework org.json methods are stubs in local JVM unit tests.
     testImplementation("org.json:json:20240303")
