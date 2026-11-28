@@ -27,6 +27,12 @@ class DocumentRetrievalRulesTest {
         assertTrue(result.contains("GPU can throttle"))
     }
 
+    @Test fun queryMatchingIsCaseInsensitive() {
+        val document = "Battery thermal throttling reduces sustained GPU performance."
+        val result = DocumentRetrievalRules.retrieve(document, "BATTERY THERMAL THROTTLING")
+        assertTrue(result.contains("Battery thermal throttling"))
+    }
+
     @Test fun outputAndPassageCountAreBounded() {
         val document = (1..40).joinToString("\n\n") { "Battery thermal throttling passage number $it. " + "detail ".repeat(90) }
         val result = DocumentRetrievalRules.retrieve(document, "battery thermal throttling", maxChars = 900, maxPassages = 2)
