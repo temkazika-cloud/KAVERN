@@ -1,10 +1,31 @@
 package com.pocketbrain.ai
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MemoryCandidateExtractorTest {
+
+    @Test fun parserDeduplicatesAndCapsCandidates() {
+        val parsed = MemoryCandidateExtractor.parse(
+            """[
+                {"fact":"Пользователь разрабатывает проект Kavern","category":"project","confidence":0.95},
+                {"fact":"Пользователь разрабатывает проект Kavern","category":"project","confidence":0.99},
+                {"fact":"Пользователь предпочитает тёмную тему","category":"preference","confidence":0.90},
+                {"fact":"Пользователь использует Kotlin","category":"workflow","confidence":0.88},
+                {"fact":"Пользователь работает с API key","category":"workflow","confidence":0.99}
+            ]"""
+        )
+        assertEquals(3, parsed.size)
+        assertEquals(3, parsed.map { it.fact.lowercase() }.distinct().size)
+        assertFalse(parsed.any { it.fact.contains("API key", ignoreCase = true) })
+    }
+
+    @Test fun parserRejectsMalformedJson() {
+        assertTrue(MemoryCandidateExtractor.parse("[not valid json]").isEmpty())
+    }
+
     @Test fun acceptsExplicitProjectFact() {
         assertTrue(
             MemoryCandidateExtractor.isSafeCandidate(
