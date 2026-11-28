@@ -39,11 +39,11 @@ internal object MemoryConflictRules {
         val superseded = mutableSetOf<Entry>()
 
         for (correction in corrections) {
-            val correctionTerms = tokens(correction.text)
+            val correctionTerms = tokens(correction.question)
             if (correctionTerms.isEmpty()) continue
             for (older in ordered) {
                 if (older.createdAt >= correction.createdAt || older == correction) continue
-                val shared = correctionTerms.intersect(tokens(older.text))
+                val shared = correctionTerms.intersect(tokens(older.question))
                 // Require at least two shared topic terms, or one distinctive long term.
                 val strongTopicMatch = shared.size >= 2 || shared.any { it.length >= 8 }
                 if (strongTopicMatch) superseded.add(older)
