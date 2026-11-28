@@ -1,5 +1,7 @@
 package com.pocketbrain.ai
 
+import java.util.Locale
+
 /**
  * Selects relevant passages from the complete in-memory document.
  * Retrieval is lexical and deterministic; it does not claim semantic understanding.
@@ -31,7 +33,7 @@ internal object DocumentRetrievalRules {
 
         val ranked = chunks.map { part ->
             val frequencies = Regex("[\\p{L}\\p{N}]{3,}")
-                .findAll(part.text.lowercase())
+                .findAll(part.text.lowercase(Locale.ROOT))
                 .map { it.value }
                 .groupingBy { it }
                 .eachCount()
