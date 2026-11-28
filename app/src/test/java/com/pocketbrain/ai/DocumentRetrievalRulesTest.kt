@@ -17,9 +17,9 @@ class DocumentRetrievalRulesTest {
     }
 
     @Test fun ranksPassagesByQueryCoverageAndKeepsSourceOrder() {
-        val document = "Battery basics and charging.\n\n" +
-            "A GPU can throttle under sustained heat.\n\n" +
-            "Battery thermal throttling depends on temperature and load."
+        val document = "Battery basics and charging. " + "filler ".repeat(180) +
+            "\n\nA GPU can throttle under sustained heat. " + "filler ".repeat(100) +
+            "\n\nBattery thermal throttling depends on temperature and load."
         val result = DocumentRetrievalRules.retrieve(document, "battery thermal throttling", maxPassages = 2)
 
         assertTrue(result.indexOf("Battery basics") < 0)
