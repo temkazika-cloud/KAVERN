@@ -18,6 +18,16 @@ class AgentTaskRuntimeTest {
   repeat(8){i->val id="t${i+1}";assertTrue(r.start(id));assertTrue(r.finish(id,true))}
   assertEquals(0,r.attemptsRemaining());assertFalse(r.start("t9"));assertEquals(8,r.attemptsUsed())
  }
+ @Test fun retryReopensBlockedDependents() {
+  val r=AgentTaskRuntime(listOf(node("a"),node("b","a")))
+  r.refresh(); assertTrue(r.start("a")); assertTrue(r.finish("a",false))
+  assertEquals(AgentPlanIntegrity.State.BLOCKED,r.state("b"))
+  assertEquals(AgentExecutionRules.Retry.RETRY,r.retry("a",false,"timeout"))
+  assertEquals(AgentPlanIntegrity.State.READY,r.state("a"))
+  assertEquals(AgentPlanIntegrity.State.PENDING,r.state("b"))
+  assertTrue(r.start("a")); assertTrue(r.finish("a",true))
+  assertEquals(AgentPlanIntegrity.State.READY,r.state("b"))
+ }
  @Test fun invalidGraphRejected() {
   try { AgentTaskRuntime(listOf(node("x","missing")));fail("expected rejection") } catch(_:IllegalArgumentException){}
  }
