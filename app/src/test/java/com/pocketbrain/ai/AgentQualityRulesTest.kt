@@ -135,6 +135,19 @@ class AgentQualityRulesTest {
         assertTrue(assessment.warnings.contains("low_publisher_diversity"))
     }
 
+    @Test fun formatsStableVisibleReferencesAndRejectsUnsafeUrls() {
+        val sources = listOf(
+            source("Official Kotlin Guide", "https://kotlinlang.org/docs/home.html?utm_source=test", "coroutines"),
+            source("Unsafe", "http://example.com", "not cited"),
+            source("Duplicate", "https://kotlinlang.org/docs/home.html", "duplicate")
+        )
+        val bibliography = AgentQualityRules.formatSourceReferences(sources)
+        assertTrue(bibliography.contains("[1] Official Kotlin Guide"))
+        assertTrue(bibliography.contains("https://kotlinlang.org/docs/home.html"))
+        assertFalse(bibliography.contains("Unsafe"))
+        assertFalse(bibliography.contains("[2]"))
+    }
+
     @Test fun detectsDangerousCodePatterns() {
         val code = listOf("rm -rf /", "sudo chmod 777 /tmp", "DROP TABLE users;").joinToString("\n")
         val risk = AgentQualityRules.codeRiskFlags(code)
