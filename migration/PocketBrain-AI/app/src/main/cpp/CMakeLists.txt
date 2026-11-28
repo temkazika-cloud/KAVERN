@@ -1,0 +1,7 @@
+cmake_minimum_required(VERSION 3.22.1)
+project(pocketbrain_native LANGUAGES CXX)
+add_library(pocketbrain_native SHARED native-lib.cpp)
+find_library(log-lib log)
+target_link_libraries(pocketbrain_native PRIVATE ${log-lib})
+target_compile_features(pocketbrain_native PRIVATE cxx_std_17)
+target_compile_options(pocketbrain_native PRIVATE -O2 -Wall -Wextra)
