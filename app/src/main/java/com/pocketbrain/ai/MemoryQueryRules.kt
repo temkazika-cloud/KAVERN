@@ -8,7 +8,8 @@ internal object MemoryQueryRules {
         "мне", "меня", "мой", "моя", "мои", "моё", "твой", "твоя", "его", "ее", "её",
         "для", "при", "над", "под", "или", "если", "так", "там", "тут", "вот",
         "та", "той", "цей", "що", "як", "де", "коли", "чому", "мені", "мій", "моя",
-        "мої", "для", "при", "над", "під", "або", "але", "так", "там", "тут"
+        "мої", "для", "при", "над", "під", "або", "але", "так", "там", "тут",
+        "нужно", "нужен", "нужна", "потрібно", "потрібен", "потрібна"
     )
 
     data class Entry(
@@ -36,13 +37,16 @@ internal object MemoryQueryRules {
         return entries.mapNotNull { entry ->
             val question = normalize(entry.question)
             val answer = normalize(entry.answer)
-            val questionHits = queryTokens.count { question.contains(it) }
-            val answerHits = queryTokens.count { answer.contains(it) }
+            val questionWords = question.split(' ').filter { it.isNotBlank() }.toSet()
+            val answerWords = answer.split(' ').filter { it.isNotBlank() }.toSet()
+            val questionHits = queryTokens.count { it in questionWords }
+            val answerHits = queryTokens.count { it in answerWords }
             val matched = (questionHits + answerHits).coerceAtMost(queryTokens.size)
             if (matched == 0) return@mapNotNull null
+            val exactQuestionBonus = if (question == normalizedQuery) 150 else 0
             val phraseBonus = if (normalizedQuery.length >= 3 &&
-                (question.contains(normalizedQuery) || answer.contains(normalizedQuery))) 100 else 0
-            val score = phraseBonus + questionHits * 8 + answerHits * 2 +
+                (" $question ".contains(" $normalizedQuery ") || " $answer ".contains(" $normalizedQuery "))) 100 else 0
+            val score = exactQuestionBonus + phraseBonus + questionHits * 8 + answerHits * 2 +
                 (matched * 20 / queryTokens.size)
             score to entry
         }.sortedWith(
