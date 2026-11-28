@@ -284,6 +284,32 @@ class BrainDatabase(context: Context) : SQLiteOpenHelper(context, "pocketbrain.d
             .takeLast(1200)
     }
 
+    fun relevantConversationContext(query: String, chatId: String? = null): String {
+        val candidateLimit = 100
+        val sql = if (chatId == null) {
+            "SELECT id, question, answer, created_at FROM conversations ORDER BY id DESC LIMIT ?"
+        } else {
+            "SELECT id, question, answer, created_at FROM conversations WHERE chat_id = ? ORDER BY id DESC LIMIT ?"
+        }
+        val args = if (chatId == null) arrayOf(candidateLimit.toString())
+        else arrayOf(chatId, candidateLimit.toString())
+        val entries = readableDatabase.rawQuery(sql, args).use { cursor ->
+            buildList {
+                while (cursor.moveToNext()) {
+                    add(
+                        ChatContextRules.Entry(
+                            id = cursor.getLong(0),
+                            question = cursor.getString(1),
+                            answer = cursor.getString(2),
+                            createdAt = cursor.getLong(3)
+                        )
+                    )
+                }
+            }.asReversed()
+        }
+        return ChatContextRules.format(ChatContextRules.select(query, entries))
+    }
+
     fun recentConversations(limit: Int = 20): List<Pair<String, String>> {
         val safeLimit = limit.coerceIn(1, 50)
         val cursor = readableDatabase.rawQuery(
@@ -450,11 +476,11 @@ class BrainDatabase(context: Context) : SQLiteOpenHelper(context, "pocketbrain.d
     }
 
     fun memoryContext(query: String, limit: Int = 6, chatId: String? = null): String {
-        val recent = recentConversationContext(4, chatId)
+        val conversation = relevantConversationContext(query, chatId)
         val relevant = searchMemories(query, limit)
         return buildString {
             if (relevant.isNotBlank()) append("Relevant long-term memory:\n").append(relevant).append("\n")
-            if (recent.isNotBlank()) append("Recent conversation:\n").append(recent)
+            if (conversation.isNotBlank()) append("Relevant and recent conversation turns:\n").append(conversation)
         }.take(6000)
     }
 
