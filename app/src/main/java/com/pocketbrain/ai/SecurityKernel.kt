@@ -83,10 +83,6 @@ internal object SecurityKernel {
             "[REDACTED_PRIVATE_KEY]"
         )
         // Specialized token formats first, before generic credential assignments.
-        apply(Regex("\\\\bglpat-[A-Za-z0-9_-]{20,}\\\\b"), "[REDACTED_GITLAB_TOKEN]")
-        apply(Regex("\\\\bgithub_pat_[A-Za-z0-9_]{20,}\\\\b"), "[REDACTED_GITHUB_TOKEN]")
-        apply(Regex("\\\\bgh[pousr]_[A-Za-z0-9]{20,}\\\\b"), "[REDACTED_GITHUB_TOKEN]")
-        apply(Regex("\\\\bhf_[A-Za-z0-9]{20,}\\\\b"), "[REDACTED_HUGGINGFACE_TOKEN]")
         apply(
             Regex("(?i)\\b(api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|password|passwd|secret|credential|token)\\b(\\s*[:=]\\s*)(?:\"[^\"]{6,}\"|'[^']{6,}'|[^\\s,;]{8,})"),
             "[REDACTED_CREDENTIAL_ASSIGNMENT]"
