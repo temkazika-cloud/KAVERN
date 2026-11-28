@@ -95,6 +95,7 @@ class AgentPipeline(
             val chunks = orderedTasks.chunked(2)
             val reviewVerdicts = mutableListOf<String>()
             val taskResults = linkedMapOf<String, String>()
+            val usedWebSources = linkedMapOf<String, WebSource>()
             val verifiedChunks = mutableListOf<String>()
             var uncertainCheckpoint = false
 
@@ -183,6 +184,11 @@ class AgentPipeline(
                                     maxSources = 8,
                                     maxChars = 5000
                                 )
+                                prepared.forEach { source ->
+                                    usedWebSources.putIfAbsent(
+                                        AgentQualityRules.canonicalizeCitationUrl(source.url), source
+                                    )
+                                }
                                 if (prepared.isEmpty()) {
                                     "Веб-поиск не вернул безопасных проверяемых выдержек. Не придумывай источники."
                                 } else {
@@ -464,6 +470,14 @@ class AgentPipeline(
                 }
                 finalAnswer = SecurityKernel.boundModelOutput(
                     finalAnswer + "\n\nПРИМЕЧАНИЕ ПРОВЕРКИ: $note",
+                    12_000
+                )
+            }
+
+            val bibliography = AgentQualityRules.formatSourceReferences(usedWebSources.values.toList())
+            if (bibliography.isNotBlank()) {
+                finalAnswer = SecurityKernel.boundModelOutput(
+                    finalAnswer + "\\n\\n" + bibliography,
                     12_000
                 )
             }
