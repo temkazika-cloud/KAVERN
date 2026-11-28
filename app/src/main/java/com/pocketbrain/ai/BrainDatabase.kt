@@ -225,6 +225,81 @@ class BrainDatabase(context: Context) : SQLiteOpenHelper(context, "pocketbrain.d
         }
     }
 
+    fun saveMemoryCandidates(sourceQuestion: String, candidates: List<MemoryCandidateExtractor.Candidate>): Int {
+        if (sourceQuestion.isBlank() || candidates.isEmpty()) return 0
+        val db = writableDatabase
+        var inserted = 0
+        db.beginTransaction()
+        try {
+            for (candidate in candidates.take(3)) {
+                if (!MemoryCandidateExtractor.isSafeCandidate(candidate.fact, candidate.category, candidate.confidence)) continue
+                val exists = db.rawQuery(
+                    "SELECT 1 FROM memory_candidates WHERE lower(trim(fact)) = lower(trim(?)) AND status = 'pending' LIMIT 1",
+                    arrayOf(candidate.fact)
+                ).use { it.moveToFirst() }
+                if (exists) continue
+                val values = ContentValues().apply {
+                    put("fact", candidate.fact.take(240))
+                    put("category", candidate.category)
+                    put("source_question", sourceQuestion.trim().take(3000))
+                    put("confidence", candidate.confidence.coerceIn(0.0, 1.0))
+                    put("created_at", System.currentTimeMillis())
+                    put("status", "pending")
+                }
+                db.insertOrThrow("memory_candidates", null, values)
+                inserted++
+            }
+            db.execSQL("DELETE FROM memory_candidates WHERE id NOT IN (SELECT id FROM memory_candidates ORDER BY created_at DESC, id DESC LIMIT 100)")
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+        return inserted
+    }
+
+    fun pendingMemoryCandidates(limit: Int = 20): List<MemoryCandidateRecord> {
+        val safeLimit = limit.coerceIn(1, 50)
+        return readableDatabase.rawQuery(
+            "SELECT id, fact, category, source_question, confidence, created_at FROM memory_candidates WHERE status = 'pending' ORDER BY created_at DESC, id DESC LIMIT ?",
+            arrayOf(safeLimit.toString())
+        ).use { cursor ->
+            buildList {
+                while (cursor.moveToNext()) {
+                    add(MemoryCandidateRecord(cursor.getLong(0), cursor.getString(1), cursor.getString(2), cursor.getString(3), cursor.getDouble(4), cursor.getLong(5)))
+                }
+            }
+        }
+    }
+
+    fun pendingMemoryCandidateCount(): Int {
+        readableDatabase.rawQuery("SELECT COUNT(*) FROM memory_candidates WHERE status = 'pending'", null).use {
+            return if (it.moveToFirst()) it.getInt(0) else 0
+        }
+    }
+
+    fun acceptMemoryCandidate(id: Long): Boolean {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            val fact = db.rawQuery("SELECT fact FROM memory_candidates WHERE id = ? AND status = 'pending' LIMIT 1", arrayOf(id.toString())).use {
+                cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null
+            } ?: return false
+            insertMemory(db, fact, "", "user_approved", System.currentTimeMillis())
+            val values = ContentValues().apply { put("status", "accepted") }
+            val changed = db.update("memory_candidates", values, "id = ? AND status = 'pending'", arrayOf(id.toString())) > 0
+            if (!changed) return false
+            pruneMemoryHistory(db)
+            db.setTransactionSuccessful()
+            return true
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    fun rejectMemoryCandidate(id: Long): Boolean {
+        val values = ContentValues().apply { put("status", "rejected") }
+        return writableDatabase.update("memory_candidates", values, "id = ? AND status = 'pending'", arrayOf(id.toString())) > 0
+    }
     private fun insertMemory(
         db: SQLiteDatabase,
         question: String,
@@ -365,6 +440,7 @@ class BrainDatabase(context: Context) : SQLiteOpenHelper(context, "pocketbrain.d
             db.delete("conversations", null, null)
             db.delete("memory_search", null, null)
             db.delete("memories", null, null)
+            db.delete("memory_candidates", null, null)
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()
