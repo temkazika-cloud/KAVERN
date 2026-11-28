@@ -67,6 +67,8 @@ class MainActivity : Activity() {
     private var textToSpeech: TextToSpeech? = null
     private var speechReady = false
     private var autoSpeechEnabled = false
+    private var autoMemorySuggestionsEnabled = true
+    private var memoryExtractionJob: Job? = null
     @Volatile private var activeDocumentName: String? = null
     @Volatile private var activeDocumentText: String? = null
 
@@ -95,6 +97,8 @@ class MainActivity : Activity() {
         engine.setReasoningEffort(reasoningEffort)
         autoSpeechEnabled = getSharedPreferences(PREFERENCES, MODE_PRIVATE)
             .getBoolean(KEY_AUTO_SPEECH, false)
+        autoMemorySuggestionsEnabled = getSharedPreferences(PREFERENCES, MODE_PRIVATE)
+            .getBoolean(KEY_AUTO_MEMORY_SUGGESTIONS, true)
         val runtimeProfile = configureRuntimeProfile()
         pipeline = AgentPipeline(engine, database)
         buildInterface()
@@ -446,6 +450,7 @@ class MainActivity : Activity() {
             "Усилие рассуждения",
             "Плагины и онлайн-провайдеры",
             "Долговременная память",
+            "Предложения памяти: " + if (autoMemorySuggestionsEnabled) "включены" else "выключены",
             "Озвучивание ответов: " + if (autoSpeechEnabled) "включено" else "выключено"
         )
         AlertDialog.Builder(this)
@@ -462,7 +467,8 @@ class MainActivity : Activity() {
                     4 -> showReasoningEffortPicker()
                     5 -> showOnlineAgentSettings()
                     6 -> showMemory()
-                    7 -> toggleAutoSpeech()
+                    7 -> toggleAutoMemorySuggestions()
+                    8 -> toggleAutoSpeech()
                 }
             }
             .setNegativeButton("Закрыть", null)
@@ -711,20 +717,28 @@ class MainActivity : Activity() {
     private fun showMemory() {
         activityScope.launch {
             val snapshot = withContext(Dispatchers.IO) {
-                database.recentMemoryContext(12) to database.memoryCount()
+                Triple(
+                    database.recentMemoryContext(12),
+                    database.memoryCount(),
+                    database.pendingMemoryCandidateCount()
+                )
             }
             if (destroyed) return@launch
             val content = snapshot.first.ifBlank { "Память пока пуста." }
             AlertDialog.Builder(this@MainActivity)
                 .setTitle("Долговременная память • " + snapshot.second + " записей")
                 .setMessage(
-                    content + "\n\nДанные хранятся в закрытой базе приложения. База не зашифрована отдельно, но Android backup отключён."
+                    content + "\n\nПредложений на проверку: " + snapshot.third +
+                        "\n\nФакты сохраняются только после твоего подтверждения. Данные хранятся локально; база не зашифрована отдельно, Android backup отключён."
                 )
-                .setPositiveButton("ЗАКРЫТЬ", null)
+                .setPositiveButton("ПРОВЕРИТЬ (" + snapshot.third + ")") { _, _ ->
+                    if (snapshot.third > 0) showPendingMemoryReview()
+                }
+                .setNegativeButton("ЗАКРЫТЬ", null)
                 .setNeutralButton("УДАЛИТЬ ВСЁ") { _, _ ->
                     AlertDialog.Builder(this@MainActivity)
                         .setTitle("Удалить личные данные?")
-                        .setMessage("Будут удалены история диалогов, долговременная память и журналы агентов. Встроенные знания, API-ключи и файлы моделей останутся.")
+                        .setMessage("Будут удалены история диалогов, долговременная память, предложения памяти и журналы агентов. Встроенные знания, API-ключи и файлы моделей останутся.")
                         .setPositiveButton("УДАЛИТЬ") { _, _ ->
                             activityScope.launch {
                                 try {
@@ -738,7 +752,7 @@ class MainActivity : Activity() {
                                         regenerateButton.isEnabled = false
                                         copyButton.isEnabled = false
                                         speechButton.isEnabled = false
-                                        appendMessage("KAVERN", "История, память и журналы агентов удалены.")
+                                        appendMessage("KAVERN", "История, память и предложения памяти удалены.")
                                     }
                                 } catch (error: Exception) {
                                     if (!destroyed) appendMessage("Ошибка", error.message ?: "Не удалось удалить личные данные.")
@@ -750,6 +764,96 @@ class MainActivity : Activity() {
                 }
                 .show()
         }
+    }
+
+    private fun showPendingMemoryReview() {
+        activityScope.launch {
+            val candidates = withContext(Dispatchers.IO) { database.pendingMemoryCandidates(20) }
+            if (destroyed) return@launch
+            if (candidates.isEmpty()) {
+                AlertDialog.Builder(this@MainActivity)
+                    .setTitle("Предложения памяти")
+                    .setMessage("Новых фактов для проверки нет.")
+                    .setPositiveButton("ЗАКРЫТЬ", null)
+                    .show()
+                return@launch
+            }
+            reviewMemoryCandidate(candidates, 0)
+        }
+    }
+
+    private fun reviewMemoryCandidate(candidates: List<MemoryCandidateRecord>, index: Int) {
+        if (destroyed) return
+        if (index >= candidates.size) {
+            appendMessage("KAVERN", "Проверка предложений памяти завершена.")
+            return
+        }
+        val candidate = candidates[index]
+        val message = buildString {
+            append(candidate.fact)
+            append("\n\nКатегория: ").append(candidate.category)
+            append("\nУверенность модели: ").append((candidate.confidence * 100).toInt()).append("%")
+            append("\n\nИсходное сообщение:\n").append(candidate.sourceQuestion.take(700))
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Предложение памяти • " + (index + 1) + " из " + candidates.size)
+            .setMessage(message)
+            .setPositiveButton("СОХРАНИТЬ") { _, _ ->
+                activityScope.launch {
+                    val saved = withContext(Dispatchers.IO) { database.acceptMemoryCandidate(candidate.id) }
+                    if (!destroyed) {
+                        if (saved) appendMessage("KAVERN", "Факт добавлен в долговременную память.")
+                        reviewMemoryCandidate(candidates, index + 1)
+                    }
+                }
+            }
+            .setNegativeButton("ОТКЛОНИТЬ") { _, _ ->
+                activityScope.launch {
+                    withContext(Dispatchers.IO) { database.rejectMemoryCandidate(candidate.id) }
+                    if (!destroyed) reviewMemoryCandidate(candidates, index + 1)
+                }
+            }
+            .setNeutralButton("ПОЗЖЕ", null)
+            .show()
+    }
+
+    private fun scheduleMemoryExtraction(userMessage: String) {
+        if (!autoMemorySuggestionsEnabled || !engine.hasModel) return
+        if (!MemoryCandidateExtractor.shouldAnalyze(userMessage)) return
+        if (memoryExtractionJob?.isActive == true) return
+        memoryExtractionJob = activityScope.launch {
+            try {
+                val candidates = withContext(Dispatchers.Default) {
+                    MemoryCandidateExtractor.extract(engine, userMessage)
+                }
+                if (candidates.isEmpty() || destroyed) return@launch
+                val inserted = withContext(Dispatchers.IO) {
+                    database.saveMemoryCandidates(userMessage, candidates)
+                }
+                if (inserted > 0 && !destroyed && !busy) showPendingMemoryReview()
+            } catch (_: java.util.concurrent.CancellationException) {
+                // Optional memory work must not interrupt the chat.
+            } catch (_: Exception) {
+                // Extraction failures must never fail a completed chat response.
+            }
+        }
+    }
+
+    private fun toggleAutoMemorySuggestions() {
+        autoMemorySuggestionsEnabled = !autoMemorySuggestionsEnabled
+        if (!autoMemorySuggestionsEnabled && memoryExtractionJob?.isActive == true) {
+            // Disabling the feature must also stop an extraction already running in native inference.
+            engine.cancelCurrentGeneration()
+            memoryExtractionJob?.cancel()
+            memoryExtractionJob = null
+        }
+        getSharedPreferences(PREFERENCES, MODE_PRIVATE).edit()
+            .putBoolean(KEY_AUTO_MEMORY_SUGGESTIONS, autoMemorySuggestionsEnabled)
+            .apply()
+        appendMessage(
+            "KAVERN",
+            "Предложения памяти " + if (autoMemorySuggestionsEnabled) "включены." else "выключены."
+        )
     }
 
     private fun showReasoningEffortPicker() {
@@ -1402,6 +1506,13 @@ class MainActivity : Activity() {
             return
         }
 
+        // Give a newly submitted chat request priority over optional background memory extraction.
+        if (memoryExtractionJob?.isActive == true) {
+            engine.cancelCurrentGeneration()
+            memoryExtractionJob?.cancel()
+            memoryExtractionJob = null
+        }
+
         val useOnlineSearch = searchOverride ?: onlineSearchEnabled
         appendMessage("Ты", displayQuestion)
         input.setText("")
@@ -1524,6 +1635,7 @@ class MainActivity : Activity() {
                     }
                     setBusy(false)
                 }
+                scheduleMemoryExtraction(question)
             } catch (error: Exception) {
                 if (!destroyed) {
                     if (error is java.util.concurrent.CancellationException) {
@@ -1787,6 +1899,7 @@ class MainActivity : Activity() {
         private const val PREFERENCES = "pocketbrain_settings"
         private const val KEY_MODEL_PATH = "selected_model_path"
         private const val KEY_AUTO_SPEECH = "auto_speech_enabled"
+        private const val KEY_AUTO_MEMORY_SUGGESTIONS = "auto_memory_suggestions_enabled"
         private const val KEY_REASONING_EFFORT = "reasoning_effort"
         private const val MAX_TRANSCRIPT_CHARS = 40 * 1024
         private const val BYTES_PER_MB = ModelCompatibilityRules.BYTES_PER_MB
