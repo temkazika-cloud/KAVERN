@@ -14,9 +14,16 @@ class AgentTaskRuntimeTest {
   assertEquals(AgentExecutionRules.Retry.STOP,r.retry("task",false,"timeout")); assertEquals(2,r.attemptCount("task"))
  }
  @Test fun globalBudget() {
-  val r=AgentTaskRuntime((1..9).map{node("t$it")}); r.refresh()
-  repeat(8){i->val id="t${i+1}";assertTrue(r.start(id));assertTrue(r.finish(id,true))}
-  assertEquals(0,r.attemptsRemaining());assertFalse(r.start("t9"));assertEquals(8,r.attemptsUsed())
+  val r=AgentTaskRuntime((1..6).map{node("t$it")}); r.refresh()
+  repeat(4){i->
+   val id="t${i+1}"
+   assertTrue(r.start(id)); assertTrue(r.finish(id,false))
+   assertEquals(AgentExecutionRules.Retry.RETRY,r.retry(id,false,"timeout"))
+   assertTrue(r.start(id)); assertTrue(r.finish(id,true))
+  }
+  assertEquals(0,r.attemptsRemaining())
+  assertFalse(r.start("t5"))
+  assertEquals(8,r.attemptsUsed())
  }
  @Test fun retryReopensBlockedDependents() {
   val r=AgentTaskRuntime(listOf(node("a"),node("b","a")))
