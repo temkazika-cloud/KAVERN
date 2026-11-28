@@ -237,7 +237,11 @@ class BrainDatabase(context: Context) : SQLiteOpenHelper(context, "pocketbrain.d
                     "SELECT 1 FROM memory_candidates WHERE lower(trim(fact)) = lower(trim(?)) AND status = 'pending' LIMIT 1",
                     arrayOf(candidate.fact)
                 ).use { it.moveToFirst() }
-                if (exists) continue
+                val alreadySaved = db.rawQuery(
+                    "SELECT 1 FROM memories WHERE lower(trim(question)) = lower(trim(?)) LIMIT 1",
+                    arrayOf(candidate.fact)
+                ).use { it.moveToFirst() }
+                if (exists || alreadySaved) continue
                 val values = ContentValues().apply {
                     put("fact", candidate.fact.take(240))
                     put("category", candidate.category)
