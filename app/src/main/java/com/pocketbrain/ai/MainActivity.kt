@@ -1569,11 +1569,13 @@ class MainActivity : Activity() {
                         " (use this returned result; don't silently alter it):\\nInput: " +
                         question + "\\nOutput: " + localResult.output
                     val finalLocalAnswer = if (localResult.tool == ToolRouter.Tool.TEXT_UTILS || localResult.tool == ToolRouter.Tool.FILE_DOCUMENT || !engine.hasModel) {
-                        localResult.output
+                        withContext(Dispatchers.IO) {
+                            database.saveConversation(question, localResult.output, activeChatId)
+                            localResult.output
+                        }
                     } else {
                         withContext(Dispatchers.Default) { engine.answer(question, toolContext, 160, activeChatId) }
                     }
-                    withContext(Dispatchers.IO) { database.saveConversation(question, finalLocalAnswer, activeChatId) }
                     if (!destroyed) {
                         lastSuccessfulQuestion = question
                         lastSuccessfulAnswer = finalLocalAnswer
