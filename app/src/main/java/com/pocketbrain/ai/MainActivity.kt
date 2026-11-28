@@ -1622,6 +1622,7 @@ class MainActivity : Activity() {
                     }
                     setBusy(false)
                 }
+                scheduleMemoryExtraction(question)
             } catch (error: Exception) {
                 if (!destroyed) {
                     if (error is java.util.concurrent.CancellationException) {
@@ -1885,6 +1886,7 @@ class MainActivity : Activity() {
         private const val PREFERENCES = "pocketbrain_settings"
         private const val KEY_MODEL_PATH = "selected_model_path"
         private const val KEY_AUTO_SPEECH = "auto_speech_enabled"
+        private const val KEY_AUTO_MEMORY_SUGGESTIONS = "auto_memory_suggestions_enabled"
         private const val KEY_REASONING_EFFORT = "reasoning_effort"
         private const val MAX_TRANSCRIPT_CHARS = 40 * 1024
         private const val BYTES_PER_MB = ModelCompatibilityRules.BYTES_PER_MB
