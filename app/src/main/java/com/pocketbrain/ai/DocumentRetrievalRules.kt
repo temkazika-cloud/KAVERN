@@ -30,16 +30,13 @@ internal object DocumentRetrievalRules {
         }
 
         val ranked = chunks.map { part ->
-            val terms = Regex("[\\p{L}\\p{N}]{3,}")
+            val frequencies = Regex("[\\p{L}\\p{N}]{3,}")
                 .findAll(part.text.lowercase())
                 .map { it.value }
-                .toSet()
-            val matched = queryTerms.count { it in terms }
-            val occurrences = queryTerms.sumOf { term ->
-                Regex(
-                    "(?iu)(?<![\\p{L}\\p{N}])${Regex.escape(term)}(?![\\p{L}\\p{N}])"
-                ).findAll(part.text).count()
-            }.coerceAtMost(40)
+                .groupingBy { it }
+                .eachCount()
+            val matched = queryTerms.count { (frequencies[it] ?: 0) > 0 }
+            val occurrences = queryTerms.sumOf { frequencies[it] ?: 0 }.coerceAtMost(40)
             val phraseBonus = if (query.trim().length >= 4 &&
                 part.text.contains(query.trim(), ignoreCase = true)
             ) 50 else 0
