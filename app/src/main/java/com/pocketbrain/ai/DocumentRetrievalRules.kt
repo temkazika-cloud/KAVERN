@@ -35,8 +35,12 @@ internal object DocumentRetrievalRules {
                 .map { it.value }
                 .groupingBy { it }
                 .eachCount()
-            val matched = queryTerms.count { (frequencies[it] ?: 0) > 0 }
-            val occurrences = queryTerms.sumOf { frequencies[it] ?: 0 }.coerceAtMost(40)
+            val matched = queryTerms.count { term ->
+                equivalentTerms(term).any { (frequencies[it] ?: 0) > 0 }
+            }
+            val occurrences = queryTerms.sumOf { term ->
+                equivalentTerms(term).sumOf { frequencies[it] ?: 0 }
+            }.coerceAtMost(40)
             val phraseBonus = if (query.trim().length >= 4 &&
                 part.text.contains(query.trim(), ignoreCase = true)
             ) 50 else 0
@@ -69,6 +73,15 @@ internal object DocumentRetrievalRules {
             remaining -= label.length + body.length
         }
         return output.toString()
+    }
+
+    private fun equivalentTerms(term: String): Set<String> {
+        val normalized = when (term) {
+            "thermal" -> setOf("thermal", "heat")
+            "throttling" -> setOf("throttling", "throttle", "throttled", "throttles")
+            else -> setOf(term)
+        }
+        return normalized
     }
 
     private fun chunk(document: String): List<Chunk> {
