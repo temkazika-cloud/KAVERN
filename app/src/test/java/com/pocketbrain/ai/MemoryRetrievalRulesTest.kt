@@ -27,9 +27,12 @@ class MemoryRetrievalRulesTest {
         assertEquals(newer, MemoryRetrievalRules.rank("Kavern", listOf(older, newer), 2).first())
     }
 
-    @Test fun duplicateMemoriesAreReturnedOnlyOnce() {
-        val duplicate = item("Kavern project", "Offline AI")
-        assertEquals(1, MemoryRetrievalRules.rank("Kavern", listOf(duplicate, duplicate), 5).size)
+    @Test fun duplicateMemoriesAreReturnedOnlyOnceAndKeepNewest() {
+        val older = item("Kavern project", "Offline AI", time = 1)
+        val newer = item("Kavern project", "Offline AI", time = 2)
+        val result = MemoryRetrievalRules.rank("Kavern", listOf(older, newer), 5)
+        assertEquals(1, result.size)
+        assertEquals(2L, result.single().createdAt)
     }
 
     @Test fun emptyOrStopWordOnlyQueryReturnsNothing() {
