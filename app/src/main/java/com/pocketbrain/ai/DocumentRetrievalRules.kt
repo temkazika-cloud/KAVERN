@@ -8,6 +8,7 @@ import java.util.Locale
  */
 internal object DocumentRetrievalRules {
     private const val CHUNK_CHARS = 1_000
+    private const val CHUNK_OVERLAP_CHARS = 160
 
     private data class Chunk(val index: Int, val start: Int, val text: String)
     private data class ScoredChunk(val chunk: Chunk, val score: Int, val matchedTerms: Int)
@@ -101,8 +102,18 @@ internal object DocumentRetrievalRules {
             if (end <= start) end = minOf(start + CHUNK_CHARS, document.length)
             val text = document.substring(start, end).trim()
             if (text.isNotBlank()) result.add(Chunk(index++, start, text))
-            start = end
-            while (start < document.length && document[start].isWhitespace()) start++
+            if (end >= document.length) {
+                start = end
+            } else {
+                // Keep a short overlap so multi-word terms near a chunk boundary remain searchable together.
+                val overlapStart = maxOf(start + 1, end - CHUNK_OVERLAP_CHARS)
+                val overlapBoundary = maxOf(
+                    document.lastIndexOf('\n', overlapStart),
+                    document.lastIndexOf(' ', overlapStart)
+                )
+                start = if (overlapBoundary > start) overlapBoundary + 1 else overlapStart
+                while (start < document.length && document[start].isWhitespace()) start++
+            }
         }
         return result
     }
