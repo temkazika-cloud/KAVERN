@@ -67,6 +67,8 @@ class MainActivity : Activity() {
     private var textToSpeech: TextToSpeech? = null
     private var speechReady = false
     private var autoSpeechEnabled = false
+    private var autoMemorySuggestionsEnabled = true
+    private var memoryExtractionJob: Job? = null
     @Volatile private var activeDocumentName: String? = null
     @Volatile private var activeDocumentText: String? = null
 
@@ -95,6 +97,8 @@ class MainActivity : Activity() {
         engine.setReasoningEffort(reasoningEffort)
         autoSpeechEnabled = getSharedPreferences(PREFERENCES, MODE_PRIVATE)
             .getBoolean(KEY_AUTO_SPEECH, false)
+        autoMemorySuggestionsEnabled = getSharedPreferences(PREFERENCES, MODE_PRIVATE)
+            .getBoolean(KEY_AUTO_MEMORY_SUGGESTIONS, true)
         val runtimeProfile = configureRuntimeProfile()
         pipeline = AgentPipeline(engine, database)
         buildInterface()
@@ -446,6 +450,7 @@ class MainActivity : Activity() {
             "Усилие рассуждения",
             "Плагины и онлайн-провайдеры",
             "Долговременная память",
+            "Предложения памяти: " + if (autoMemorySuggestionsEnabled) "включены" else "выключены",
             "Озвучивание ответов: " + if (autoSpeechEnabled) "включено" else "выключено"
         )
         AlertDialog.Builder(this)
@@ -462,7 +467,8 @@ class MainActivity : Activity() {
                     4 -> showReasoningEffortPicker()
                     5 -> showOnlineAgentSettings()
                     6 -> showMemory()
-                    7 -> toggleAutoSpeech()
+                    7 -> toggleAutoMemorySuggestions()
+                    8 -> toggleAutoSpeech()
                 }
             }
             .setNegativeButton("Закрыть", null)
