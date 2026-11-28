@@ -716,7 +716,7 @@ class MainActivity : Activity() {
             if (destroyed) return@launch
             val entries = snapshot.first
             val labels = entries.mapIndexed { index, entry ->
-                "${index + 1}. " + entry.question.replace("\\n", " ").take(76)
+                "${index + 1}. " + entry.question.replace("\n", " ").take(76)
             }
             val builder = AlertDialog.Builder(this@MainActivity)
                 .setTitle("Долговременная память • ${snapshot.second} записей")
@@ -762,7 +762,7 @@ class MainActivity : Activity() {
     private fun showMemoryEntry(entry: MemoryRecord) {
         AlertDialog.Builder(this)
             .setTitle("Воспоминание • ${entry.source}")
-            .setMessage("Факт:\\n${entry.question}\\n\\nОтвет:\\n${entry.answer.ifBlank { "—" }}")
+            .setMessage("Факт:\n${entry.question}\n\nОтвет:\n${entry.answer.ifBlank { "—" }}")
             .setPositiveButton("ЗАКРЫТЬ", null)
             .setNeutralButton("РЕДАКТИРОВАТЬ") { _, _ -> editMemoryEntry(entry) }
             .setNegativeButton("УДАЛИТЬ") { _, _ ->
