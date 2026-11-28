@@ -39,6 +39,15 @@ class ModelFileCopyRulesTest {
     }
 
     @Test
+    fun supportsLongMaxLimitWithoutOverflow() {
+        val input = byteArrayOf(1, 2, 3)
+        val output = java.io.ByteArrayOutputStream()
+        val copied = ModelFileCopyRules.copy(input.inputStream(), output, Long.MAX_VALUE, bufferSize = 2)
+        assertEquals(3L, copied)
+        assertTrue(input.contentEquals(output.toByteArray()))
+    }
+
+    @Test
     fun acceptsEmptyInput() {
         assertEquals(0L, ModelFileCopyRules.copy(ByteArray(0).inputStream(), java.io.ByteArrayOutputStream(), 1L))
     }
