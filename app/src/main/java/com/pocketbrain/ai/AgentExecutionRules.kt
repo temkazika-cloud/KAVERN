@@ -1,5 +1,7 @@
 package com.pocketbrain.ai
 
+import java.util.Locale
+
 /** Deterministic guards for bounded agent execution, retries and dependency readiness. */
 internal object AgentExecutionRules {
     enum class Failure { TRANSIENT, INVALID_INPUT, PERMISSION, TOOL_UNAVAILABLE, UNKNOWN }
@@ -17,7 +19,7 @@ internal object AgentExecutionRules {
     const val MAX_TASK_INPUT_CHARS = 2400
 
     fun classifyFailure(message: String): Failure {
-        val q = message.lowercase()
+        val q = message.lowercase(Locale.ROOT)
         return when {
             listOf("timeout", "timed out", "temporary", "temporarily", "connection reset", "429", "503").any(q::contains) -> Failure.TRANSIENT
             listOf("permission denied", "not permitted", "access denied", "403").any(q::contains) -> Failure.PERMISSION
