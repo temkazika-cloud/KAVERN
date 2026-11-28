@@ -5,7 +5,7 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 
-class BrainDatabase(context: Context) : SQLiteOpenHelper(context, "pocketbrain.db", null, 3) {
+class BrainDatabase(context: Context) : SQLiteOpenHelper(context, "pocketbrain.db", null, 4) {
     private companion object {
         const val MAX_CONVERSATIONS = 500
         const val MAX_MEMORIES = 1000
@@ -16,11 +16,18 @@ class BrainDatabase(context: Context) : SQLiteOpenHelper(context, "pocketbrain.d
         db.execSQL("CREATE TABLE conversations (id INTEGER PRIMARY KEY AUTOINCREMENT, question TEXT NOT NULL, answer TEXT NOT NULL, created_at INTEGER NOT NULL)")
         createPipelineTables(db)
         createMemoryTables(db)
+        createMemoryCandidateTables(db)
         seedKnowledge(db)
     }
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if (oldVersion < 2) createPipelineTables(db)
         if (oldVersion < 3) createMemoryTables(db)
+        if (oldVersion < 4) createMemoryCandidateTables(db)
+    }
+
+    private fun createMemoryCandidateTables(db: SQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS memory_candidates (id INTEGER PRIMARY KEY AUTOINCREMENT, fact TEXT NOT NULL, category TEXT NOT NULL, source_question TEXT NOT NULL, confidence REAL NOT NULL, created_at INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'pending')")
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_memory_candidates_status ON memory_candidates(status, created_at DESC)")
     }
 
     private fun createPipelineTables(db: SQLiteDatabase) {
