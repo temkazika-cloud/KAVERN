@@ -38,6 +38,12 @@ class MemoryConflictRulesTest {
         assertFalse(MemoryConflictRules.isExplicitCorrection(ordinaryQuestion))
     }
 
+    @Test fun assistantAnswerTopicsDoNotBroadenCorrectionScope() {
+        val old = entry("Пользователь использует Android телефон", time = 1)
+        val correction = entry("Исправление: проект Kavern", "Пользователь использует Android телефон", 2)
+        assertTrue(MemoryConflictRules.activeEntries(listOf(old, correction)).contains(old))
+    }
+
     @Test fun sameTimestampDoesNotSupersede() {
         val a = entry("Пользователь живёт в Лондоне", time = 2)
         val b = entry("Уточнение: пользователь живёт в Киеве", time = 2)
