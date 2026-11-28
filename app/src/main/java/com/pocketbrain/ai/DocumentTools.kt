@@ -13,15 +13,15 @@ internal object DocumentTools {
     private const val MAX_ANALYSIS_CHARS = 6_000
 
     fun supports(input: String): Boolean {
-        val command = input.trim().lowercase()
-        return command.startsWith("найди в документе:") ||
-            command.startsWith("поиск в документе:") ||
-            command.startsWith("покажи строки документа:") ||
-            command == "прочитай документ для анализа" ||
-            command == "содержимое документа для анализа" ||
-            command == "заголовки документа" ||
-            command == "статистика документа" ||
-            command == "форматируй json документа"
+        val command = input.trim()
+        return command.startsWith("найди в документе:", true) ||
+            command.startsWith("поиск в документе:", true) ||
+            command.startsWith("покажи строки документа:", true) ||
+            isAnalysisCommand(command, "прочитай документ для анализа") ||
+            isAnalysisCommand(command, "содержимое документа для анализа") ||
+            command.equals("заголовки документа", true) ||
+            command.equals("статистика документа", true) ||
+            command.equals("форматируй json документа", true)
     }
 
     fun execute(input: String, documentName: String?, documentText: String?): String? {
@@ -53,14 +53,25 @@ internal object DocumentTools {
                 if (selected.isEmpty()) "В документе нет таких строк."
                 else selected.mapIndexed { index, line -> "${start + index}: $line" }.joinToString("\n")
             }
-            command.equals("прочитай документ для анализа", true) ||
-                command.equals("содержимое документа для анализа", true) -> {
-                val excerpt = documentText.take(MAX_ANALYSIS_CHARS)
+            isAnalysisCommand(command, "прочитай документ для анализа") ||
+                isAnalysisCommand(command, "содержимое документа для анализа") -> {
+                val query = command.substringAfter(':', "").trim().take(500)
+                val excerpt = if (query.isBlank()) {
+                    documentText.take(MAX_ANALYSIS_CHARS)
+                } else {
+                    DocumentRetrievalRules.retrieve(documentText, query, MAX_ANALYSIS_CHARS)
+                }
                 buildString {
                     append("Содержимое выбранного документа: ").append(documentName.orEmpty()).append("\n")
-                    append("Передано символов: ").append(excerpt.length).append(" из ").append(documentText.length).append("\n")
-                    append(excerpt)
-                    if (excerpt.length < documentText.length) append("\n[Документ сокращён: для анализа передана только начальная часть]")
+                    if (query.isBlank()) {
+                        append("Передано символов: ").append(excerpt.length).append(" из ").append(documentText.length).append("\n")
+                        append(excerpt)
+                        if (excerpt.length < documentText.length) append("\n[Документ сокращён: для анализа передана только начальная часть]")
+                    } else {
+                        append("Цель анализа: ").append(query).append("\n")
+                        append("Выдержки выбраны поиском по всему документу (").append(documentText.length).append(" символов).\n")
+                        append(excerpt)
+                    }
                 }
             }
             command.equals("заголовки документа", true) -> {
@@ -95,7 +106,12 @@ internal object DocumentTools {
             }
             else -> return null
         }
-        val outputLimit = if (command.equals("прочитай документ для анализа", true) || command.equals("содержимое документа для анализа", true)) 7_000 else MAX_OUTPUT_CHARS
+        val isAnalysis = isAnalysisCommand(command, "прочитай документ для анализа") ||
+            isAnalysisCommand(command, "содержимое документа для анализа")
+        val outputLimit = if (isAnalysis) 7_000 else MAX_OUTPUT_CHARS
         return if (result.length <= outputLimit) result else result.take(outputLimit) + "\n[Результат сокращён]"
     }
+
+    private fun isAnalysisCommand(command: String, prefix: String): Boolean =
+        command.equals(prefix, true) || command.startsWith("$prefix:", true)
 }
