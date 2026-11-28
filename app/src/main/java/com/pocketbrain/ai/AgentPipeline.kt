@@ -3,6 +3,7 @@ package com.pocketbrain.ai
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
@@ -267,6 +268,7 @@ class AgentPipeline(
                             ) == AgentExecutionRules.Retry.RETRY
                         ) {
                             onStage("ВРЕМЕННАЯ ОШИБКА: ПОВТОРЯЮ ЗАДАЧУ ${task.id}")
+                            delay(AgentExecutionRules.retryDelayMillis(taskRuntime.attemptCount(task.id)))
                             continue@attemptLoop
                         }
                         throw error
