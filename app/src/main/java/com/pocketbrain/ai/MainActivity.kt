@@ -711,45 +711,129 @@ class MainActivity : Activity() {
     private fun showMemory() {
         activityScope.launch {
             val snapshot = withContext(Dispatchers.IO) {
-                database.recentMemoryContext(12) to database.memoryCount()
+                database.recentMemories(50) to database.memoryCount()
             }
             if (destroyed) return@launch
-            val content = snapshot.first.ifBlank { "Память пока пуста." }
-            AlertDialog.Builder(this@MainActivity)
-                .setTitle("Долговременная память • " + snapshot.second + " записей")
-                .setMessage(
-                    content + "\n\nДанные хранятся в закрытой базе приложения. База не зашифрована отдельно, но Android backup отключён."
-                )
-                .setPositiveButton("ЗАКРЫТЬ", null)
-                .setNeutralButton("УДАЛИТЬ ВСЁ") { _, _ ->
-                    AlertDialog.Builder(this@MainActivity)
-                        .setTitle("Удалить личные данные?")
-                        .setMessage("Будут удалены история диалогов, долговременная память и журналы агентов. Встроенные знания, API-ключи и файлы моделей останутся.")
-                        .setPositiveButton("УДАЛИТЬ") { _, _ ->
-                            activityScope.launch {
-                                try {
-                                    withContext(Dispatchers.IO) { database.clearAllPersonalData() }
-                                    if (!destroyed) {
-                                        chatContent.removeAllViews()
-                                        transcriptChars = 0
-                                        lastSuccessfulQuestion = null
-                                        lastSuccessfulAnswer = null
-                                        lastSuccessfulSearchEnabled = false
-                                        regenerateButton.isEnabled = false
-                                        copyButton.isEnabled = false
-                                        speechButton.isEnabled = false
-                                        appendMessage("KAVERN", "История, память и журналы агентов удалены.")
-                                    }
-                                } catch (error: Exception) {
-                                    if (!destroyed) appendMessage("Ошибка", error.message ?: "Не удалось удалить личные данные.")
+            val entries = snapshot.first
+            val labels = entries.mapIndexed { index, entry ->
+                "${index + 1}. " + entry.question.replace("\\n", " ").take(76)
+            }
+            val builder = AlertDialog.Builder(this@MainActivity)
+                .setTitle("Долговременная память • ${snapshot.second} записей")
+                .setNegativeButton("ЗАКРЫТЬ", null)
+            if (entries.isEmpty()) {
+                builder.setMessage("Память пока пуста.")
+            } else {
+                builder.setItems(labels.toTypedArray()) { _, index ->
+                    showMemoryEntry(entries[index])
+                }
+            }
+            builder.setNeutralButton("УДАЛИТЬ ВСЁ") { _, _ ->
+                AlertDialog.Builder(this@MainActivity)
+                    .setTitle("Удалить личные данные?")
+                    .setMessage("Будут удалены история диалогов, долговременная память и журналы агентов. Встроенные знания, API-ключи и файлы моделей останутся.")
+                    .setPositiveButton("УДАЛИТЬ") { _, _ ->
+                        activityScope.launch {
+                            try {
+                                withContext(Dispatchers.IO) { database.clearAllPersonalData() }
+                                if (!destroyed) {
+                                    chatContent.removeAllViews()
+                                    transcriptChars = 0
+                                    lastSuccessfulQuestion = null
+                                    lastSuccessfulAnswer = null
+                                    lastSuccessfulSearchEnabled = false
+                                    regenerateButton.isEnabled = false
+                                    copyButton.isEnabled = false
+                                    speechButton.isEnabled = false
+                                    appendMessage("KAVERN", "История, память и журналы агентов удалены.")
                                 }
+                            } catch (error: Exception) {
+                                if (!destroyed) appendMessage("Ошибка", error.message ?: "Не удалось удалить личные данные.")
                             }
                         }
-                        .setNegativeButton("ОТМЕНА", null)
-                        .show()
-                }
-                .show()
+                    }
+                    .setNegativeButton("ОТМЕНА", null)
+                    .show()
+            }
+            builder.show()
         }
+    }
+
+    private fun showMemoryEntry(entry: MemoryRecord) {
+        AlertDialog.Builder(this)
+            .setTitle("Воспоминание • ${entry.source}")
+            .setMessage("Факт:\\n${entry.question}\\n\\nОтвет:\\n${entry.answer.ifBlank { "—" }}")
+            .setPositiveButton("ЗАКРЫТЬ", null)
+            .setNeutralButton("РЕДАКТИРОВАТЬ") { _, _ -> editMemoryEntry(entry) }
+            .setNegativeButton("УДАЛИТЬ") { _, _ ->
+                AlertDialog.Builder(this)
+                    .setTitle("Удалить запись?")
+                    .setMessage(entry.question)
+                    .setPositiveButton("УДАЛИТЬ") { _, _ ->
+                        activityScope.launch {
+                            val deleted = withContext(Dispatchers.IO) { database.deleteMemory(entry.id) }
+                            if (!destroyed) {
+                                appendMessage("KAVERN", if (deleted) "Воспоминание удалено." else "Запись уже отсутствует.")
+                            }
+                        }
+                    }
+                    .setNegativeButton("ОТМЕНА", null)
+                    .show()
+            }
+            .show()
+    }
+
+    private fun editMemoryEntry(entry: MemoryRecord) {
+        val form = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), dp(8))
+        }
+        val questionInput = EditText(this).apply {
+            setText(entry.question)
+            hint = "Факт / вопрос"
+            minLines = 2
+            maxLines = 4
+        }
+        val answerInput = EditText(this).apply {
+            setText(entry.answer)
+            hint = "Дополнительный ответ"
+            minLines = 3
+            maxLines = 7
+        }
+        form.addView(questionInput, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ))
+        form.addView(answerInput, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ))
+        AlertDialog.Builder(this)
+            .setTitle("Изменить воспоминание")
+            .setView(form)
+            .setPositiveButton("СОХРАНИТЬ", null)
+            .setNegativeButton("ОТМЕНА", null)
+            .create()
+            .also { dialog ->
+                dialog.setOnShowListener {
+                    dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                        val question = questionInput.text.toString().trim()
+                        val answer = answerInput.text.toString()
+                        if (question.isBlank()) {
+                            questionInput.error = "Факт не может быть пустым"
+                            return@setOnClickListener
+                        }
+                        activityScope.launch {
+                            val updated = withContext(Dispatchers.IO) {
+                                database.updateMemory(entry.id, question, answer)
+                            }
+                            if (!destroyed) {
+                                dialog.dismiss()
+                                appendMessage("KAVERN", if (updated) "Воспоминание обновлено." else "Не удалось обновить: запись не найдена.")
+                            }
+                        }
+                    }
+                }
+                dialog.show()
+            }
     }
 
     private fun showReasoningEffortPicker() {
