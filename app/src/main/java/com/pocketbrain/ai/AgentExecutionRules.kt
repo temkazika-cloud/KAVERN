@@ -13,7 +13,7 @@ internal object AgentExecutionRules {
 
     // Hard bounds prevent the local agent from looping indefinitely on failing tools.
     const val MAX_ATTEMPTS_PER_TASK = 2
-    const val MAX_TOTAL_TOOL_CALLS = 8
+    const val MAX_TOTAL_TASK_ATTEMPTS = 8
     const val MAX_TASK_INPUT_CHARS = 2400
 
     fun classifyFailure(message: String): Failure {
