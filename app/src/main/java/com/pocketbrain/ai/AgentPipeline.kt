@@ -111,9 +111,11 @@ class AgentPipeline(
                 val chunkOutputs = mutableListOf<String>()
 
                 for (task in chunk) {
+                    attemptLoop@ while (true) {
                     check(taskRuntime.start(task.id)) {
                         "Agent task ${task.id} is not ready (state=${taskRuntime.state(task.id)})"
                     }
+                    var persistenceStarted = false
                     try {
                         val deterministicTool = ToolRouter.select(task.input)
                         val selectedTool = if (deterministicTool != ToolRouter.Tool.NONE) {
@@ -243,11 +245,12 @@ class AgentPipeline(
                         }
                     }
                     val boundedOutput = SecurityKernel.boundModelOutput(output, 1400)
-                    taskResults[task.id] = boundedOutput
-                    chunkOutputs.add("Пункт: ${task.input}\nРезультат: $boundedOutput")
+                    persistenceStarted = true
                     withContext(Dispatchers.IO) {
                         database.savePipelineStep(runId, task.id, task.type, boundedOutput)
                     }
+                    taskResults[task.id] = boundedOutput
+                    chunkOutputs.add("Пункт: ${task.input}\nРезультат: $boundedOutput")
                     check(taskRuntime.finish(task.id, success = true)) {
                         "Agent task ${task.id} could not transition to SUCCEEDED"
                     }
@@ -256,7 +259,19 @@ class AgentPipeline(
                         throw cancelled
                     } catch (error: Exception) {
                         taskRuntime.finish(task.id, success = false)
+                        if (!persistenceStarted &&
+                            taskRuntime.retry(
+                                task.id,
+                                alternativeAvailable = false,
+                                failureMessage = error.message ?: error::class.java.simpleName
+                            ) == AgentExecutionRules.Retry.RETRY
+                        ) {
+                            onStage("ВРЕМЕННАЯ ОШИБКА: ПОВТОРЯЮ ЗАДАЧУ ${task.id}")
+                            continue@attemptLoop
+                        }
                         throw error
+                    }
+                    break
                     }
                 }
 
