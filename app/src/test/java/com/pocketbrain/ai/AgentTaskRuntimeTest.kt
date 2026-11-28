@@ -28,6 +28,13 @@ class AgentTaskRuntimeTest {
   assertTrue(r.start("a")); assertTrue(r.finish("a",true))
   assertEquals(AgentPlanIntegrity.State.READY,r.state("b"))
  }
+ @Test fun cancellationDuringRetryBackoffLeavesTaskCancelled() {
+  val r=AgentTaskRuntime(listOf(node("task"))); r.refresh()
+  assertTrue(r.start("task")); assertTrue(r.finish("task",false))
+  assertEquals(AgentExecutionRules.Retry.RETRY,r.retry("task",false,"timeout"))
+  assertTrue(r.cancel("task"))
+  assertEquals(AgentPlanIntegrity.State.CANCELLED,r.state("task"))
+ }
  @Test fun invalidGraphRejected() {
   try { AgentTaskRuntime(listOf(node("x","missing")));fail("expected rejection") } catch(_:IllegalArgumentException){}
  }
