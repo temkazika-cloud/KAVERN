@@ -31,7 +31,7 @@ internal object AgentExecutionRules {
         require(attempt >= 1)
         return when {
             failure == Failure.TRANSIENT && attempt < MAX_ATTEMPTS_PER_TASK ->
-                ExecutionDecision(Retry.RETRY, 0, "Повтор допустим только для временной ошибки; задержка управляется вызывающим кодом.")
+                ExecutionDecision(Retry.RETRY, retryDelayMillis(attempt), "Повтор допустим только для временной ошибки с ограниченной задержкой.")
             failure == Failure.TOOL_UNAVAILABLE && alternativeAvailable ->
                 ExecutionDecision(Retry.REPLAN, 0, "Инструмент недоступен; выбери альтернативный путь.")
             failure == Failure.UNKNOWN && alternativeAvailable && attempt == 1 ->
@@ -40,7 +40,7 @@ internal object AgentExecutionRules {
         }
     }
 
-    fun dependencyReady(taskIds: Set<String>, completedIds: Set<String>, dependencies: List<String>): Boolean =
+    fun retryDelayMillis(attempt: Int): Long {\n        require(attempt >= 1)\n        return (250L shl (attempt - 1).coerceAtMost(3)).coerceAtMost(2_000L)\n    }\n\n    fun dependencyReady(taskIds: Set<String>, completedIds: Set<String>, dependencies: List<String>): Boolean =
         dependencies.all { it in taskIds && it in completedIds }
 
     fun boundedTaskInput(input: String): String? =
