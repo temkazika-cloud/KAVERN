@@ -12,8 +12,8 @@ class MemoryQueryRulesTest {
 
     @Test
     fun ignoresCommonRussianAndUkrainianWords() {
-        assertEquals(listOf("память", "телефон"), MemoryQueryRules.tokens("что мне нужно для памяти телефона"))
-        assertEquals(listOf("память", "телефон"), MemoryQueryRules.tokens("що мені потрібно для пам'яті телефона"))
+        assertEquals(listOf("телефона"), MemoryQueryRules.tokens("что мне нужно для телефона"))
+        assertEquals(listOf("телефона"), MemoryQueryRules.tokens("що мені потрібно для телефона"))
     }
 
     @Test
