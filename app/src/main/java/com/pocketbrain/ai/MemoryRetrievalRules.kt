@@ -46,7 +46,10 @@ internal object MemoryRetrievalRules {
         candidates.forEach { candidate ->
             val key = (candidate.question.trim() + "\u0000" + candidate.answer.trim())
                 .lowercase(Locale.ROOT)
-            unique.putIfAbsent(key, candidate)
+            val existing = unique[key]
+            if (existing == null || candidate.createdAt > existing.createdAt) {
+                unique[key] = candidate
+            }
         }
 
         return unique.values.withIndex()
