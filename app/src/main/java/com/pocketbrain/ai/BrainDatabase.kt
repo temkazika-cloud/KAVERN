@@ -306,13 +306,12 @@ class BrainDatabase(context: Context) : SQLiteOpenHelper(context, "pocketbrain.d
     fun forgetMemories(phrase: String): Int {
         val safePhrase = phrase.trim().take(300)
         if (safePhrase.length < 3) return 0
-        val escaped = safePhrase.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
         val db = writableDatabase
         db.beginTransaction()
         try {
             val ids = db.rawQuery(
-                "SELECT id FROM memories WHERE question LIKE ? ESCAPE '\\\\' OR answer LIKE ? ESCAPE '\\\\'",
-                arrayOf("%$escaped%", "%$escaped%")
+                "SELECT id FROM memories WHERE instr(lower(question), lower(?)) > 0 OR instr(lower(answer), lower(?)) > 0",
+                arrayOf(safePhrase, safePhrase)
             ).use { c ->
                 buildList { while (c.moveToNext()) add(c.getLong(0)) }
             }
