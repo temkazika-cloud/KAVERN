@@ -20,8 +20,12 @@ internal object MemoryCandidateExtractor {
     private val sensitivePattern = Regex(
         "(?iu)(password|парол|пароль|token|токен|api.?key|ключ.?доступ|secret|секрет|private.?key|" +
             "номер.?карты|card.?number|cvv|cvc|bank.?account|банковск|passport|паспорт|ssn|" +
-            "диагноз|болезн|лекарств|медицин|здоров|беремен|religion|религи|политическ|политик|" +
-            "sexual|сексуал|orientation|ориентац|ethnic|этнич|раса|расов|адрес|street|улиц|жив(у|ёт|ет) в|lives in|" +
+            "диагноз|болезн|лекарств|медицин|здоров|беремен|heart|сердц\\w*|asthma|астм\\w*|allerg\\w*|аллерг\\w*|" +
+            "blood pressure|давлен\\w*|symptom\\w*|симптом\\w*|injur\\w*|травм\\w*|surgery|операц\\w*|doctor|врач\\w*|" +
+            "disability|инвалид\\w*|addiction|зависим\\w*|criminal|судим\\w*|arrest|арест\\w*|union|профсоюз|" +
+            "gender identity|гендерн\\w*|immigration|иммигр\\w*|миграц\\w*|date of birth|дата рождения|" +
+            "religion|религи|политическ|политик|sexual|сексуал|orientation|ориентац|ethnic|этнич|раса|расов|" +
+            "адрес|street|улиц|жив(у|ёт|ет) в|lives in|" +
             "[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}|\\+?\\d[\\d ()-]{7,}\\d)"
     )
 
