@@ -1500,6 +1500,13 @@ class MainActivity : Activity() {
             return
         }
 
+        // Give a newly submitted chat request priority over optional background memory extraction.
+        if (memoryExtractionJob?.isActive == true) {
+            engine.cancelCurrentGeneration()
+            memoryExtractionJob?.cancel()
+            memoryExtractionJob = null
+        }
+
         val useOnlineSearch = searchOverride ?: onlineSearchEnabled
         appendMessage("Ты", displayQuestion)
         input.setText("")
