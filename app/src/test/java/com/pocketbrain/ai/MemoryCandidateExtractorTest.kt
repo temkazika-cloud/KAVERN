@@ -74,6 +74,28 @@ class MemoryCandidateExtractorTest {
         assertFalse(MemoryCandidateExtractor.shouldAnalyze("У меня пароль от сервиса такой-то секретный"))
     }
 
+    @Test fun skipsMessagesWithSensitiveHealthDetails() {
+        assertFalse(MemoryCandidateExtractor.shouldAnalyze("У меня астма, и я использую ингалятор каждый день"))
+        assertFalse(MemoryCandidateExtractor.shouldAnalyze("У меня аллергия на определённые лекарства"))
+    }
+
+    @Test fun rejectsPreciseLocationAndContactDetails() {
+        assertFalse(
+            MemoryCandidateExtractor.isSafeCandidate(
+                "Пользователь живёт по адресу улица Лесная 12",
+                "profile",
+                0.99
+            )
+        )
+        assertFalse(
+            MemoryCandidateExtractor.isSafeCandidate(
+                "Телефон пользователя +380 991234567",
+                "profile",
+                0.99
+            )
+        )
+    }
+
     @Test fun acceptsDurablePersonalProjectContextForAnalysis() {
         assertTrue(MemoryCandidateExtractor.shouldAnalyze("Я разрабатываю свой проект Kavern на Kotlin уже несколько месяцев"))
     }
