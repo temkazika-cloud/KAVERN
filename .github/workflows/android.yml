@@ -1,0 +1,59 @@
+name: KAVERN Android build
+
+# CI only compiles and tests the repository; it must not write repository contents.
+permissions:
+  contents: read
+
+concurrency:
+  group: kavern-android-native-${{ github.ref }}
+  cancel-in-progress: true
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Install Android build tools
+        run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0' 'cmake;3.31.6' 'ndk;27.2.12479018'
+      - name: Install Vulkan shader build dependencies
+        run: sudo apt-get update && sudo apt-get install -y glslc spirv-headers libvulkan-dev
+      - name: Stage Vulkan and SPIR-V headers for Android cross-compilation
+        run: |
+          set -euo pipefail
+          test -f /usr/include/vulkan/vulkan.hpp
+          test -f /usr/include/vk_video/vulkan_video_codec_av1std.h
+          test -f /usr/include/spirv/unified1/spirv.hpp
+          mkdir -p "$RUNNER_TEMP/vulkan-headers"
+          cp -aL /usr/include/vulkan "$RUNNER_TEMP/vulkan-headers/"
+          cp -aL /usr/include/vk_video "$RUNNER_TEMP/vulkan-headers/"
+          cp -aL /usr/include/spirv "$RUNNER_TEMP/vulkan-headers/"
+          test -f "$RUNNER_TEMP/vulkan-headers/vulkan/vulkan.hpp"
+          test -f "$RUNNER_TEMP/vulkan-headers/vk_video/vulkan_video_codec_av1std.h"
+          test -f "$RUNNER_TEMP/vulkan-headers/spirv/unified1/spirv.hpp"
+          test ! -L "$RUNNER_TEMP/vulkan-headers/spirv/unified1/spirv.hpp"
+      - name: Build debug APK and run unit tests
+        env:
+          VULKAN_GLSLC_EXECUTABLE: /usr/bin/glslc
+          SPIRV_HEADERS_CMAKE_DIR: /usr/share/cmake/SPIRV-Headers
+          VULKAN_HEADERS_INCLUDE_DIR: ${{ runner.temp }}/vulkan-headers
+        run: gradle --no-daemon assembleDebug testDebugUnitTest lintDebug
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: kavern-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
