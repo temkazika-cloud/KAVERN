@@ -21,7 +21,8 @@ internal object MemoryCandidateExtractor {
         "(?iu)(password|парол|пароль|token|токен|api.?key|ключ.?доступ|secret|секрет|private.?key|" +
             "номер.?карты|card.?number|cvv|cvc|bank.?account|банковск|passport|паспорт|ssn|" +
             "диагноз|болезн|лекарств|медицин|здоров|беремен|religion|религи|политическ|политик|" +
-            "sexual|сексуал|orientation|ориентац|ethnic|этнич|раса|расов|точный.?адрес|домашний.?адрес)"
+            "sexual|сексуал|orientation|ориентац|ethnic|этнич|раса|расов|адрес|street|улиц|жив(у|ёт|ет) в|lives in|" +
+            "[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}|\\+?\\d[\\d ()-]{7,}\\d)"
     )
 
     private val personalContextSignal = Regex(
