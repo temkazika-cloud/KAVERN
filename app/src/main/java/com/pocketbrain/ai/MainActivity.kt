@@ -1479,7 +1479,7 @@ class MainActivity : Activity() {
     private fun sendMessage(searchOverride: Boolean? = null) {
         val question = input.text.toString().trim()
         if (question.isEmpty() || busy) return
-        val chatIdForTurn = chatIdForTurn
+        val chatIdForTurn = activeChatId
         val displayQuestion = question + if (pendingImageLabel != null) "\n\n[Изображение: $pendingImageLabel — локальная текстовая модель пока не умеет анализировать изображения]" else ""
         pendingImageLabel = null
 
