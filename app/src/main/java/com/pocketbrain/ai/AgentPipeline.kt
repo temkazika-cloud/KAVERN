@@ -95,6 +95,10 @@ class AgentPipeline(
             }
 
             val orderedTasks = AgentIntelligenceRules.topologicalOrder(tasks)
+            val taskRuntime = AgentTaskRuntime(
+                orderedTasks.map { AgentPlanIntegrity.TaskNode(it.id, it.dependsOn) }
+            )
+            taskRuntime.refresh()
             val chunks = orderedTasks.chunked(2)
             val reviewVerdicts = mutableListOf<String>()
             val taskResults = linkedMapOf<String, String>()
@@ -107,6 +111,10 @@ class AgentPipeline(
                 val chunkOutputs = mutableListOf<String>()
 
                 for (task in chunk) {
+                    check(taskRuntime.start(task.id)) {
+                        "Agent task ${task.id} is not ready (state=${taskRuntime.state(task.id)})"
+                    }
+                    try {
                     val deterministicTool = ToolRouter.select(task.input)
                     val selectedTool = if (deterministicTool != ToolRouter.Tool.NONE) {
                         deterministicTool
@@ -239,6 +247,16 @@ class AgentPipeline(
                     chunkOutputs.add("Пункт: ${task.input}\nРезультат: $boundedOutput")
                     withContext(Dispatchers.IO) {
                         database.savePipelineStep(runId, task.id, task.type, boundedOutput)
+                    }
+                    check(taskRuntime.finish(task.id, success = true)) {
+                        "Agent task ${task.id} could not transition to SUCCEEDED"
+                    }
+                    } catch (cancelled: CancellationException) {
+                        taskRuntime.cancel(task.id)
+                        throw cancelled
+                    } catch (error: Exception) {
+                        taskRuntime.finish(task.id, success = false)
+                        throw error
                     }
                 }
 
