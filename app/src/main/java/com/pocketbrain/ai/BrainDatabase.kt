@@ -36,6 +36,7 @@ class BrainDatabase(context: Context) : SQLiteOpenHelper(context, "pocketbrain.d
         db.execSQL("CREATE TABLE knowledge (id INTEGER PRIMARY KEY AUTOINCREMENT, topic TEXT NOT NULL, question TEXT NOT NULL, answer TEXT NOT NULL, source TEXT NOT NULL DEFAULT 'built-in', created_at INTEGER NOT NULL)")
         createChatSessionTable(db)
         db.execSQL("CREATE TABLE conversations (id INTEGER PRIMARY KEY AUTOINCREMENT, chat_id TEXT NOT NULL, question TEXT NOT NULL, answer TEXT NOT NULL, created_at INTEGER NOT NULL)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_conversations_chat ON conversations(chat_id, id)")
         createPipelineTables(db)
         createMemoryTables(db)
         seedKnowledge(db)
@@ -309,8 +310,7 @@ class BrainDatabase(context: Context) : SQLiteOpenHelper(context, "pocketbrain.d
                 put("updated_at", now)
             }
             db.insertWithOnConflict("chat_sessions", null, session, SQLiteDatabase.CONFLICT_IGNORE)
-            val title = question.lineSequence().firstOrNull().orEmpty()
-                .replace(Regex("\\s+"), " ").trim().take(60).ifBlank { "Новый чат" }
+            val title = ChatSessionRules.titleFrom(question)
             db.execSQL(
                 "UPDATE chat_sessions SET title = CASE WHEN title = 'Новый чат' THEN ? ELSE title END, updated_at = ? WHERE id = ?",
                 arrayOf(title, now, safeChatId)
