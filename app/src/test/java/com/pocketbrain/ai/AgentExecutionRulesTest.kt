@@ -18,7 +18,12 @@ class AgentExecutionRulesTest {
         assertEquals(AgentExecutionRules.Retry.STOP, AgentExecutionRules.decision(AgentExecutionRules.Failure.PERMISSION, 1, true).retry)
     }
 
-    @Test fun transientRetryBackoffIsBoundedAndIncreases() {\n        assertEquals(250L, AgentExecutionRules.retryDelayMillis(1))\n        assertEquals(500L, AgentExecutionRules.retryDelayMillis(2))\n        assertEquals(2_000L, AgentExecutionRules.retryDelayMillis(8))\n    }\n\n    @Test fun dependenciesRequireKnownCompletedIds() {
+    @Test fun transientRetryBackoffIsBoundedAndIncreases() {
+        assertEquals(250L, AgentExecutionRules.retryDelayMillis(1))
+        assertEquals(500L, AgentExecutionRules.retryDelayMillis(2))
+        assertEquals(2_000L, AgentExecutionRules.retryDelayMillis(8))
+    }
+\n    @Test fun dependenciesRequireKnownCompletedIds() {
         val ids = setOf("a", "b", "c")
         assertTrue(AgentExecutionRules.dependencyReady(ids, setOf("a"), listOf("a")))
         assertFalse(AgentExecutionRules.dependencyReady(ids, setOf("a"), listOf("b")))
