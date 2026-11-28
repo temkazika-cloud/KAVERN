@@ -268,7 +268,12 @@ class AgentPipeline(
                             ) == AgentExecutionRules.Retry.RETRY
                         ) {
                             onStage("ВРЕМЕННАЯ ОШИБКА: ПОВТОРЯЮ ЗАДАЧУ ${task.id}")
-                            delay(AgentExecutionRules.retryDelayMillis(taskRuntime.attemptCount(task.id)))
+                            try {
+                                delay(AgentExecutionRules.retryDelayMillis(taskRuntime.attemptCount(task.id)))
+                            } catch (cancelled: CancellationException) {
+                                taskRuntime.cancel(task.id)
+                                throw cancelled
+                            }
                             continue@attemptLoop
                         }
                         throw error
