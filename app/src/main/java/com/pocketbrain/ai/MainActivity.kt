@@ -84,10 +84,15 @@ class MainActivity : Activity() {
     private var lastSuccessfulAnswer: String? = null
     private var lastSuccessfulSearchEnabled = false
     private var pendingImageLabel: String? = null
+    private var pendingImageUri: Uri? = null
+    private var lastSuccessfulImageUri: Uri? = null
+    private var lastSuccessfulImageLabel: String? = null
+    private lateinit var imageVisionAnalyzer: ImageVisionAnalyzer
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         database = BrainDatabase(this)
+        imageVisionAnalyzer = ImageVisionAnalyzer(this)
         val chatPreferences = getSharedPreferences(PREFERENCES, MODE_PRIVATE)
         val savedChatId = chatPreferences.getString(KEY_ACTIVE_CHAT, null)
         activeChatId = savedChatId?.takeIf { database.hasChatSession(it) }
@@ -616,6 +621,9 @@ class MainActivity : Activity() {
         chatContent.removeAllViews()
         transcriptChars = 0
         pendingImageLabel = null
+        pendingImageUri = null
+        lastSuccessfulImageUri = null
+        lastSuccessfulImageLabel = null
         lastSuccessfulQuestion = null
         lastSuccessfulAnswer = null
         lastSuccessfulSearchEnabled = false
@@ -662,6 +670,8 @@ class MainActivity : Activity() {
         val question = lastSuccessfulQuestion ?: return
         input.setText(question)
         input.setSelection(input.text.length)
+        pendingImageUri = lastSuccessfulImageUri
+        pendingImageLabel = lastSuccessfulImageLabel
         sendMessage(lastSuccessfulSearchEnabled)
     }
 
@@ -1151,8 +1161,12 @@ class MainActivity : Activity() {
         }
         if (requestCode == PHOTO_REQUEST) {
             if (resultCode == RESULT_OK) {
-                pendingImageLabel = data?.data?.lastPathSegment ?: "Выбранное фото"
-                appendMessage("KAVERN", "Фото выбрано. Сейчас локальная текстовая модель не умеет анализировать содержимое изображений; вложение сохранено как отметка в текущем запросе.")
+                val uri = data?.data
+                if (uri != null) {
+                    pendingImageUri = uri
+                    pendingImageLabel = uri.lastPathSegment?.substringAfterLast('/') ?: "Выбранное фото"
+                    appendMessage("KAVERN", "Изображение прикреплено. После отправки Kavern локально распознает объекты и сцены на снимке.")
+                }
             }
             return
         }
@@ -1163,8 +1177,9 @@ class MainActivity : Activity() {
                     val photo = File(cacheDir, "kavern-camera-${System.currentTimeMillis()}.jpg")
                     runCatching {
                         FileOutputStream(photo).use { bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 88, it) }
+                        pendingImageUri = Uri.fromFile(photo)
                         pendingImageLabel = photo.name
-                        appendMessage("KAVERN", "Снимок сделан. Анализ изображений пока не поддерживается локальной текстовой моделью.")
+                        appendMessage("KAVERN", "Снимок сделан и прикреплён. После отправки Kavern локально распознает объекты и сцены на снимке.")
                     }.onFailure { appendMessage("Ошибка", it.message ?: "Не удалось сохранить снимок.") }
                 }
             }
@@ -1477,11 +1492,17 @@ class MainActivity : Activity() {
     }
 
     private fun sendMessage(searchOverride: Boolean? = null) {
-        val question = input.text.toString().trim()
-        if (question.isEmpty() || busy) return
+        val imageUriForTurn = pendingImageUri
+        val imageLabelForTurn = pendingImageLabel
+        val typedQuestion = input.text.toString().trim()
+        val question = typedQuestion.ifBlank {
+            if (imageUriForTurn != null) "Опиши изображение и перечисли наиболее заметные объекты." else return
+        }
+        if (busy) return
         val chatIdForTurn = activeChatId
-        val displayQuestion = question + if (pendingImageLabel != null) "\n\n[Изображение: $pendingImageLabel — локальная текстовая модель пока не умеет анализировать изображения]" else ""
+        val displayQuestion = question + if (imageLabelForTurn != null) "\n\n[Прикреплено изображение: $imageLabelForTurn]" else ""
         pendingImageLabel = null
+        pendingImageUri = null
 
         val forgetPrefixes = listOf("забудь:", "удали из памяти:", "forget:")
         val forgetPrefix = forgetPrefixes.firstOrNull { question.lowercase().startsWith(it) }
@@ -1566,9 +1587,15 @@ class MainActivity : Activity() {
         val selectedDocumentText = activeDocumentText
         activeChatJob = activityScope.launch {
             try {
-                val localResult = withContext(Dispatchers.Default) {
+                val imageContext = if (imageUriForTurn != null) {
+                    if (!destroyed) status.text = "ЛОКАЛЬНОЕ РАСПОЗНАВАНИЕ ИЗОБРАЖЕНИЯ…"
+                    runCatching { imageVisionAnalyzer.analyze(imageUriForTurn) }.getOrElse {
+                        "Не удалось обработать прикреплённое изображение. Не делай выводов о его содержимом; попроси пользователя выбрать изображение повторно."
+                    }
+                } else ""
+                val localResult = if (imageUriForTurn == null) withContext(Dispatchers.Default) {
                     ToolRouter.execute(question, documentName = selectedDocumentName, documentText = selectedDocumentText)
-                }
+                } else null
                 if (localResult != null) {
                     val toolContext = "TOOL RESULT FROM " + ToolRouter.toolName(localResult.tool) +
                         " (use this returned result; don't silently alter it):\\nInput: " +
@@ -1598,9 +1625,14 @@ class MainActivity : Activity() {
                 val sources = if (useOnlineSearch) {
                     WebSearch.search(question, 8)
                 } else emptyList()
-                val webContext = sources.joinToString("\n\n") {
-                    "Источник: " + it.title + " (" + it.provider + ")\nURL: " + it.url + "\nФрагмент: " + it.snippet
-                }.take(7000)
+                val webContext = listOf(
+                    sources.joinToString("\n\n") {
+                        "Источник: " + it.title + " (" + it.provider + ")\nURL: " + it.url + "\nФрагмент: " + it.snippet
+                    },
+                    if (imageContext.isNotBlank()) {
+                        "РЕЗУЛЬТАТ ЛОКАЛЬНОГО КОМПЬЮТЕРНОГО ЗРЕНИЯ (вероятностные признаки, не OCR):\n" + imageContext
+                    } else ""
+                ).filter { it.isNotBlank() }.joinToString("\n\n").take(9000)
                 val memoryContext = withContext(Dispatchers.IO) { database.memoryContext(question, 6, chatIdForTurn) }
                 val remoteResults = withContext(Dispatchers.IO) {
                     onlineAgents.run(question, if (onlineAgents.isMemorySharingEnabled()) memoryContext else "", webContext)
@@ -1669,6 +1701,8 @@ class MainActivity : Activity() {
                     lastSuccessfulQuestion = question
                     lastSuccessfulAnswer = displayAnswer
                     lastSuccessfulSearchEnabled = useOnlineSearch
+                    lastSuccessfulImageUri = imageUriForTurn
+                    lastSuccessfulImageLabel = imageLabelForTurn
                     regenerateButton.isEnabled = true
                     copyButton.isEnabled = true
                     appendMessage("KAVERN", displayAnswer)
