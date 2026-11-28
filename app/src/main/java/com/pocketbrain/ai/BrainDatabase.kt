@@ -5,7 +5,7 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 
-class BrainDatabase(context: Context) : SQLiteOpenHelper(context, "pocketbrain.db", null, 3) {
+class BrainDatabase(context: Context) : SQLiteOpenHelper(context, "pocketbrain.db", null, 4) {
     private companion object {
         const val MAX_CONVERSATIONS = 500
         const val MAX_MEMORIES = 1000
@@ -21,6 +21,7 @@ class BrainDatabase(context: Context) : SQLiteOpenHelper(context, "pocketbrain.d
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if (oldVersion < 2) createPipelineTables(db)
         if (oldVersion < 3) createMemoryTables(db)
+        if (oldVersion < 4) createMemoryIndexes(db)
     }
 
     private fun createPipelineTables(db: SQLiteDatabase) {
@@ -32,9 +33,14 @@ class BrainDatabase(context: Context) : SQLiteOpenHelper(context, "pocketbrain.d
     private fun createMemoryTables(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE IF NOT EXISTS memories (id INTEGER PRIMARY KEY AUTOINCREMENT, question TEXT NOT NULL, answer TEXT NOT NULL DEFAULT '', source TEXT NOT NULL DEFAULT 'conversation', created_at INTEGER NOT NULL)")
         db.execSQL("CREATE VIRTUAL TABLE IF NOT EXISTS memory_search USING fts4(question, answer, tokenize=unicode61)")
-        db.execSQL("CREATE INDEX IF NOT EXISTS idx_memories_created ON memories(created_at DESC)")
+        createMemoryIndexes(db)
         db.execSQL("INSERT INTO memories(question, answer, source, created_at) SELECT c.question, c.answer, 'conversation', c.created_at FROM conversations c WHERE NOT EXISTS (SELECT 1 FROM memories m WHERE m.question = c.question AND m.created_at = c.created_at)")
         db.execSQL("INSERT INTO memory_search(docid, question, answer) SELECT m.id, m.question, m.answer FROM memories m WHERE NOT EXISTS (SELECT 1 FROM memory_search f WHERE f.docid = m.id)")
+    }
+
+    private fun createMemoryIndexes(db: SQLiteDatabase) {
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_memories_created ON memories(created_at DESC)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_memories_source_question ON memories(source, question COLLATE NOCASE)")
     }
 
     fun createPipelineRun(question: String): Long {
@@ -233,7 +239,7 @@ class BrainDatabase(context: Context) : SQLiteOpenHelper(context, "pocketbrain.d
             put("source", source.take(40)); put("created_at", createdAt)
         }
         val existingId = db.rawQuery(
-            "SELECT id FROM memories WHERE lower(question) = lower(?) AND source = ? ORDER BY id DESC LIMIT 1",
+            "SELECT id FROM memories WHERE question = ? COLLATE NOCASE AND source = ? ORDER BY id DESC LIMIT 1",
             arrayOf(safeQuestion, source.take(40))
         ).use { cursor -> if (cursor.moveToFirst()) cursor.getLong(0) else null }
         val id = existingId ?: db.insertOrThrow("memories", null, values)
