@@ -573,6 +573,10 @@ class MainActivity : Activity() {
     }
 
     private fun openChat(session: ChatSession) {
+        if (busy) {
+            appendMessage("KAVERN", "Сначала дождись завершения или останови текущий запрос.")
+            return
+        }
         activeChatId = session.id
         getSharedPreferences(PREFERENCES, MODE_PRIVATE).edit()
             .putString(KEY_ACTIVE_CHAT, activeChatId)
@@ -1475,6 +1479,7 @@ class MainActivity : Activity() {
     private fun sendMessage(searchOverride: Boolean? = null) {
         val question = input.text.toString().trim()
         if (question.isEmpty() || busy) return
+        val chatIdForTurn = chatIdForTurn
         val displayQuestion = question + if (pendingImageLabel != null) "\n\n[Изображение: $pendingImageLabel — локальная текстовая модель пока не умеет анализировать изображения]" else ""
         pendingImageLabel = null
 
@@ -1546,7 +1551,7 @@ class MainActivity : Activity() {
             copyButton.isEnabled = true
             status.text = "ЛОКАЛЬНАЯ АНКЕТА • ОЖИДАЮ ОТВЕТЫ"
             activityScope.launch(Dispatchers.IO) {
-                runCatching { database.saveConversation(question, intakePrompt, activeChatId) }
+                runCatching { database.saveConversation(question, intakePrompt, chatIdForTurn) }
             }
             appendProjectInterview()
             return
@@ -1570,11 +1575,11 @@ class MainActivity : Activity() {
                         question + "\\nOutput: " + localResult.output
                     val finalLocalAnswer = if (localResult.tool == ToolRouter.Tool.TEXT_UTILS || localResult.tool == ToolRouter.Tool.FILE_DOCUMENT || !engine.hasModel) {
                         withContext(Dispatchers.IO) {
-                            database.saveConversation(question, localResult.output, activeChatId)
+                            database.saveConversation(question, localResult.output, chatIdForTurn)
                             localResult.output
                         }
                     } else {
-                        withContext(Dispatchers.Default) { engine.answer(question, toolContext, 160, activeChatId) }
+                        withContext(Dispatchers.Default) { engine.answer(question, toolContext, 160, chatIdForTurn) }
                     }
                     if (!destroyed) {
                         lastSuccessfulQuestion = question
@@ -1596,7 +1601,7 @@ class MainActivity : Activity() {
                 val webContext = sources.joinToString("\n\n") {
                     "Источник: " + it.title + " (" + it.provider + ")\nURL: " + it.url + "\nФрагмент: " + it.snippet
                 }.take(7000)
-                val memoryContext = withContext(Dispatchers.IO) { database.memoryContext(question, 6, activeChatId) }
+                val memoryContext = withContext(Dispatchers.IO) { database.memoryContext(question, 6, chatIdForTurn) }
                 val remoteResults = withContext(Dispatchers.IO) {
                     onlineAgents.run(question, if (onlineAgents.isMemorySharingEnabled()) memoryContext else "", webContext)
                 }
@@ -1616,7 +1621,7 @@ class MainActivity : Activity() {
                             externalContext = externalContext,
                             documentName = selectedDocumentName,
                             documentText = selectedDocumentText,
-                            chatId = activeChatId
+                            chatId = chatIdForTurn
                         ) { stage ->
                             if (!destroyed) status.text = stage
                         }.answer
@@ -1630,18 +1635,18 @@ class MainActivity : Activity() {
                                     SecurityKernel.untrustedBlock(SecurityKernel.TrustSource.DOCUMENT, excerpt, 6_500)
                                 ).filter { it.isNotBlank() }.joinToString("\n\n").take(8_200)
                             } else externalContext
-                            engine.answer(question, localContext, chatId = activeChatId)
+                            engine.answer(question, localContext, chatId = chatIdForTurn)
                         }
                     }
                 } else if (successfulAgents.isNotEmpty()) {
                     val remoteAnswer = successfulAgents.joinToString("\n\n") {
                         "АГЕНТ " + it.provider + " (" + it.model + "):\n" + it.answer
                     }
-                    withContext(Dispatchers.IO) { database.saveConversation(question, remoteAnswer, activeChatId) }
+                    withContext(Dispatchers.IO) { database.saveConversation(question, remoteAnswer, chatIdForTurn) }
                     remoteAnswer
                 } else {
                     withContext(Dispatchers.IO) {
-                        engine.answer(question, externalContext.ifBlank { null }, chatId = activeChatId)
+                        engine.answer(question, externalContext.ifBlank { null }, chatId = chatIdForTurn)
                     }
                 }
 
