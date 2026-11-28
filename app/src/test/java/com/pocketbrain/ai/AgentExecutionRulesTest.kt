@@ -23,7 +23,8 @@ class AgentExecutionRulesTest {
         assertEquals(500L, AgentExecutionRules.retryDelayMillis(2))
         assertEquals(2_000L, AgentExecutionRules.retryDelayMillis(8))
     }
-\n    @Test fun dependenciesRequireKnownCompletedIds() {
+
+    @Test fun dependenciesRequireKnownCompletedIds() {
         val ids = setOf("a", "b", "c")
         assertTrue(AgentExecutionRules.dependencyReady(ids, setOf("a"), listOf("a")))
         assertFalse(AgentExecutionRules.dependencyReady(ids, setOf("a"), listOf("b")))
