@@ -82,25 +82,21 @@ internal object SecurityKernel {
             Regex("-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----[\\s\\S]*?-----END (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----"),
             "[REDACTED_PRIVATE_KEY]"
         )
-        // Specialized token formats first, before generic credential assignments.
-        apply(Regex("\\\\bglpat-[A-Za-z0-9_-]{20,}\\\\b"), "[REDACTED_GITLAB_TOKEN]")
-        apply(Regex("\\\\bgithub_pat_[A-Za-z0-9_]{20,}\\\\b"), "[REDACTED_GITHUB_TOKEN]")
-        apply(Regex("\\\\bgh[pousr]_[A-Za-z0-9]{20,}\\\\b"), "[REDACTED_GITHUB_TOKEN]")
-        apply(Regex("\\\\bhf_[A-Za-z0-9]{20,}\\\\b"), "[REDACTED_HUGGINGFACE_TOKEN]")
+        // Credential assignments and specialized token formats are scrubbed below.
         apply(
             Regex("(?i)\\b(api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|password|passwd|secret|credential|token)\\b(\\s*[:=]\\s*)(?:\"[^\"]{6,}\"|'[^']{6,}'|[^\\s,;]{8,})"),
             "[REDACTED_CREDENTIAL_ASSIGNMENT]"
         )
+        apply(Regex("\\bglpat-[A-Za-z0-9_-]{20,}\\b"), "[REDACTED_GITLAB_TOKEN]")
+        apply(Regex("\\bgithub_pat_[A-Za-z0-9_]{20,}\\b"), "[REDACTED_GITHUB_TOKEN]")
+        apply(Regex("\\bgh[pousr]_[A-Za-z0-9]{20,}\\b"), "[REDACTED_GITHUB_TOKEN]")
+        apply(Regex("(?i)\\bhf_[A-Za-z0-9]{20,}\\b"), "[REDACTED_HUGGINGFACE_TOKEN]")
         apply(Regex("(?i)\\bBearer\\s+[A-Za-z0-9._~+/=-]{12,}"), "Bearer [REDACTED]")
         apply(Regex("(?i)\\bBasic\\s+[A-Za-z0-9+/=]{16,}"), "Basic [REDACTED]")
         apply(Regex("\\b(?:AKIA|ASIA)[A-Z0-9]{16}\\b"), "[REDACTED_AWS_KEY]")
         apply(Regex("\\bya29\\.[0-9A-Za-z_-]{20,}"), "[REDACTED_GOOGLE_TOKEN]")
         apply(Regex("\\beyJ[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}\\b"), "[REDACTED_JWT]")
         apply(Regex("(?i)\\b[a-z][a-z0-9+.-]*://[^/\\s:@]+:[^/\\s@]+@"), "[REDACTED_URL_CREDENTIALS]")
-        apply(Regex("\\bgh[pousr]_[A-Za-z0-9]{20,}\\b"), "[REDACTED_GITHUB_TOKEN]")
-        apply(Regex("(?i)\\bhf_[A-Za-z0-9]{20,}\\b"), "[REDACTED_HUGGINGFACE_TOKEN]")
-        apply(Regex("\\bglpat-[A-Za-z0-9_-]{20,}\\b"), "[REDACTED_GITLAB_TOKEN]")
-        apply(Regex("\\bgithub_pat_[A-Za-z0-9_]{20,}\\b"), "[REDACTED_GITHUB_TOKEN]")
         apply(Regex("\\bAIza[0-9A-Za-z_-]{30,}\\b"), "[REDACTED_API_KEY]")
         apply(Regex("\\bsk-[A-Za-z0-9_-]{20,}\\b"), "[REDACTED_API_KEY]")
         apply(Regex("\\bxox[baprs]-[A-Za-z0-9-]{10,}\\b"), "[REDACTED_TOKEN]")
