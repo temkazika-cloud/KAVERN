@@ -841,6 +841,12 @@ class MainActivity : Activity() {
 
     private fun toggleAutoMemorySuggestions() {
         autoMemorySuggestionsEnabled = !autoMemorySuggestionsEnabled
+        if (!autoMemorySuggestionsEnabled && memoryExtractionJob?.isActive == true) {
+            // Disabling the feature must also stop an extraction already running in native inference.
+            engine.cancelCurrentGeneration()
+            memoryExtractionJob?.cancel()
+            memoryExtractionJob = null
+        }
         getSharedPreferences(PREFERENCES, MODE_PRIVATE).edit()
             .putBoolean(KEY_AUTO_MEMORY_SUGGESTIONS, autoMemorySuggestionsEnabled)
             .apply()
