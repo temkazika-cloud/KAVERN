@@ -43,7 +43,9 @@ internal object AgentExecutionRules {
     fun retryDelayMillis(attempt: Int): Long {
         require(attempt >= 1)
         return (250L shl (attempt - 1).coerceAtMost(3)).coerceAtMost(2_000L)
-    }\n\n    fun dependencyReady(taskIds: Set<String>, completedIds: Set<String>, dependencies: List<String>): Boolean =
+    }
+
+    fun dependencyReady(taskIds: Set<String>, completedIds: Set<String>, dependencies: List<String>): Boolean =
         dependencies.all { it in taskIds && it in completedIds }
 
     fun boundedTaskInput(input: String): String? =
