@@ -161,7 +161,7 @@ class AgentPipeline(
                             } else {
                                 val queries = AgentQualityRules.researchQueries(task.input)
                                 val found = try {
-                                    buildList {
+                                    buildList<WebSource> {
                                         for (query in queries) {
                                             val batch = withContext(Dispatchers.IO) {
                                                 WebSearch.search(query, 5)
