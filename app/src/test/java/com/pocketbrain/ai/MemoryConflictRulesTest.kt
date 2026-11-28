@@ -33,6 +33,11 @@ class MemoryConflictRulesTest {
         assertFalse(MemoryConflictRules.isExplicitCorrection(entry("Пользователь использует Android", time = 2)))
     }
 
+    @Test fun assistantAnswerCorrectionLanguageDoesNotSupersedeMemory() {
+        val ordinaryQuestion = entry("Пользователь использует Android планшет", "Исправление: это неверно", 2)
+        assertFalse(MemoryConflictRules.isExplicitCorrection(ordinaryQuestion))
+    }
+
     @Test fun sameTimestampDoesNotSupersede() {
         val a = entry("Пользователь живёт в Лондоне", time = 2)
         val b = entry("Уточнение: пользователь живёт в Киеве", time = 2)
