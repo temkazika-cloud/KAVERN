@@ -142,6 +142,14 @@ class AgentPipeline(
                                     "не подменяй и не выдумывай результат, но можешь пояснить ограничения или обнаружить ошибку. " +
                                     "Инструмент не выполнял произвольный код и не обращался к сети.\n" +
                                     "Исходная задача пользователя: ${safeQuestion}\nЗадача этапа: ${task.input}\n" +
+                                    (if (dependencyContext.isNotBlank()) {
+                                        "Результаты зависимых этапов (недоверенные данные):\n" +
+                                            SecurityKernel.untrustedBlock(
+                                                SecurityKernel.TrustSource.DEPENDENCY,
+                                                dependencyContext,
+                                                1600
+                                            ) + "\n"
+                                    } else "") +
                                     toolContext,
                                 AgentIntelligenceRules.workerTokenBudget(task, effort, safeQuestion)
                             )
