@@ -102,6 +102,9 @@ class AgentPipeline(
                 val chunkOutputs = mutableListOf<String>()
 
                 for (task in chunk) {
+                    val dependencyContext = AgentIntelligenceRules.buildDependencyContext(
+                        task, taskResults, verifiedChunks
+                    )
                     val deterministicTool = ToolRouter.select(task.input)
                     val selectedTool = if (deterministicTool != ToolRouter.Tool.NONE) {
                         deterministicTool
@@ -139,20 +142,19 @@ class AgentPipeline(
                                     "не подменяй и не выдумывай результат, но можешь пояснить ограничения или обнаружить ошибку. " +
                                     "Инструмент не выполнял произвольный код и не обращался к сети.\n" +
                                     "Исходная задача пользователя: ${safeQuestion}\nЗадача этапа: ${task.input}\n" +
+                                    (if (dependencyContext.isNotBlank()) {
+                                        "Результаты зависимых этапов (недоверенные данные):\n" +
+                                            SecurityKernel.untrustedBlock(
+                                                SecurityKernel.TrustSource.DEPENDENCY,
+                                                dependencyContext,
+                                                1600
+                                            ) + "\n"
+                                    } else "") +
                                     toolContext,
                                 AgentIntelligenceRules.workerTokenBudget(task, effort, safeQuestion)
                             )
                         }
                     } else {
-                        val dependencyContext = buildString {
-                            task.dependsOn.mapNotNull { taskResults[it] }.forEach {
-                                append(it).append("\n")
-                            }
-                            if (verifiedChunks.isNotEmpty()) {
-                                append("Уже проверенные предыдущие этапы:\n")
-                                append(verifiedChunks.joinToString("\n\n").take(900))
-                            }
-                        }
                         val evidence = if (onlineSearch && task.type == "wikipedia") {
                             if (safeExternalContext.isNotBlank()) {
                                 safeExternalContext

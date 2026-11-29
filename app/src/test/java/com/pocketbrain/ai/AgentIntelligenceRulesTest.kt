@@ -53,6 +53,21 @@ class AgentIntelligenceRulesTest {
         assertEquals(listOf("c"), AgentIntelligenceRules.readyTasks(tasks, setOf("a", "b"), 2).map { it.id })
     }
 
+    @Test fun dependencyContextIncludesPrerequisitesAndVerifiedCheckpoints() {
+        val prerequisite = task("next", listOf("first"))
+        val context = AgentIntelligenceRules.buildDependencyContext(
+            prerequisite,
+            mapOf("first" to "result from first task"),
+            listOf("verified checkpoint"),
+            maxChars = 1600
+        )
+        assertTrue(context.contains("result from first task"))
+        assertTrue(context.contains("verified checkpoint"))
+        assertFalse(AgentIntelligenceRules.buildDependencyContext(
+            task("independent"), emptyMap(), emptyList()
+        ).isNotBlank())
+    }
+
     @Test fun promptBudgetAndContextPreserveTrustMarkers() {
         val budget = AgentIntelligenceRules.allocatePromptBudget(2000)
         assertTrue(budget.question + budget.memory + budget.evidence + budget.dependencies < 2000)
