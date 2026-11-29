@@ -102,6 +102,9 @@ class AgentPipeline(
                 val chunkOutputs = mutableListOf<String>()
 
                 for (task in chunk) {
+                    val dependencyContext = AgentIntelligenceRules.buildDependencyContext(
+                        task, taskResults, verifiedChunks
+                    )
                     val deterministicTool = ToolRouter.select(task.input)
                     val selectedTool = if (deterministicTool != ToolRouter.Tool.NONE) {
                         deterministicTool
@@ -144,15 +147,6 @@ class AgentPipeline(
                             )
                         }
                     } else {
-                        val dependencyContext = buildString {
-                            task.dependsOn.mapNotNull { taskResults[it] }.forEach {
-                                append(it).append("\n")
-                            }
-                            if (verifiedChunks.isNotEmpty()) {
-                                append("Уже проверенные предыдущие этапы:\n")
-                                append(verifiedChunks.joinToString("\n\n").take(900))
-                            }
-                        }
                         val evidence = if (onlineSearch && task.type == "wikipedia") {
                             if (safeExternalContext.isNotBlank()) {
                                 safeExternalContext
