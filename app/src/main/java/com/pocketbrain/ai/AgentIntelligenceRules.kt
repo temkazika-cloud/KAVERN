@@ -126,6 +126,23 @@ internal object AgentIntelligenceRules {
         return PromptBudget(question, memory, evidence, dependencies)
     }
 
+    fun buildDependencyContext(
+        task: AgentTask,
+        taskResults: Map<String, String>,
+        verifiedChunks: List<String>,
+        maxChars: Int = 1600
+    ): String {
+        require(maxChars in 1..4000)
+        val context = buildString {
+            task.dependsOn.mapNotNull { taskResults[it] }.forEach { append(it).append("\n") }
+            if (verifiedChunks.isNotEmpty()) {
+                append("Уже проверенные предыдущие этапы:\n")
+                append(verifiedChunks.joinToString("\n\n").take(900))
+            }
+        }
+        return SecurityKernel.boundModelOutput(context, maxChars)
+    }
+
     // 11. Build task context with explicit trust boundaries.
     fun buildRetrievedContext(
         memory: String,
