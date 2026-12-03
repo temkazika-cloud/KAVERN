@@ -712,7 +712,6 @@ class MainActivity : Activity() {
             settings.javaScriptEnabled = true
             settings.allowFileAccess = false
             settings.allowContentAccess = false
-            settings.blockNetworkLoads = true
             settings.domStorageEnabled = false
             webViewClient = object : androidx.webkit.WebViewClientCompat() {
                 override fun shouldOverrideUrlLoading(
@@ -722,14 +721,29 @@ class MainActivity : Activity() {
                 override fun shouldInterceptRequest(
                     view: android.webkit.WebView,
                     request: android.webkit.WebResourceRequest
-                ): android.webkit.WebResourceResponse? =
-                    assetLoader.shouldInterceptRequest(request.url)
+                ): android.webkit.WebResourceResponse? {
+                    return if (request.url.host.equals("appassets.androidplatform.net", true)) {
+                        assetLoader.shouldInterceptRequest(request.url)
+                    } else {
+                        android.webkit.WebResourceResponse(
+                            "text/plain", "UTF-8", java.io.ByteArrayInputStream(ByteArray(0))
+                        )
+                    }
+                }
 
                 override fun shouldInterceptRequest(
                     view: android.webkit.WebView,
                     url: String
-                ): android.webkit.WebResourceResponse? =
-                    assetLoader.shouldInterceptRequest(android.net.Uri.parse(url))
+                ): android.webkit.WebResourceResponse? {
+                    val uri = android.net.Uri.parse(url)
+                    return if (uri.host.equals("appassets.androidplatform.net", true)) {
+                        assetLoader.shouldInterceptRequest(uri)
+                    } else {
+                        android.webkit.WebResourceResponse(
+                            "text/plain", "UTF-8", java.io.ByteArrayInputStream(ByteArray(0))
+                        )
+                    }
+                }
             }
         }
         val html = """
