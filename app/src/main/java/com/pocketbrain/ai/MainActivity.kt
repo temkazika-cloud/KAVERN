@@ -802,7 +802,7 @@ class MainActivity : Activity() {
             addView(amountInput, LinearLayout.LayoutParams(-1, dp(54)))
             addView(unitSpinner, LinearLayout.LayoutParams(-1, dp(52)))
             addView(TextView(this@MainActivity).apply {
-                text = "Это максимальный бюджет, а не обязательное ожидание. Агент завершит работу раньше, если проверки примут результат. Допустимо от 1 минуты до 7 дней."
+                text = "Это максимальный бюджет, а не обязательное ожидание. Агент завершит работу раньше, если проверки примут результат; максимум 24 цикла доработки. Если Android выгрузит KAVERN, текущая сессия остановится. Допустимо от 1 минуты до 7 дней."
                 textSize = 12f
                 setTextColor(0xFFAAA4BE.toInt())
             })
