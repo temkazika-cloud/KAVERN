@@ -22,6 +22,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import org.json.JSONObject
 import org.xmlpull.v1.XmlPullParser
 import org.xmlpull.v1.XmlPullParserFactory
 import java.io.StringReader
@@ -38,6 +39,7 @@ internal object BackgroundResearch {
 
     fun enqueue(context: Context, query: String) {
         val clean = SecurityKernel.validateUserInput(query).take(2000)
+        BackgroundWebSearch.cancelActiveRequests()
         val request = OneTimeWorkRequestBuilder<BackgroundResearchWorker>()
             .setInputData(Data.Builder().putString(INPUT_QUERY, clean).build())
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
@@ -151,12 +153,37 @@ private object BackgroundWebSearch {
             async(Dispatchers.IO) { attempt { rss("https://news.google.com/rss/search?q=" + URLEncoder.encode(clean, "UTF-8") + "&hl=uk&gl=UA&ceid=UA:uk", "Google News", count) } },
             async(Dispatchers.IO) { attempt { html("https://lite.duckduckgo.com/lite/?q=", clean, "DuckDuckGo", count) } },
             async(Dispatchers.IO) { attempt { html("https://www.mojeek.com/search?q=", clean, "Mojeek", count) } },
-            async(Dispatchers.IO) { attempt { html("https://www.startpage.com/sp/search?query=", clean, "Startpage", count) } }
+            async(Dispatchers.IO) { attempt { html("https://www.startpage.com/sp/search?query=", clean, "Startpage", count) } },
+            async(Dispatchers.IO) { attempt { wikipedia(clean, 5) } }
         ).awaitAll()
         val safe = AgentQualityRules.filterSafeEvidence(batches.flatten())
         AgentQualityRules.capEvidence(
             AgentQualityRules.deduplicateEvidence(AgentQualityRules.rankEvidence(clean, safe)), count, 18000
         )
+    }
+
+    private fun wikipedia(query: String, limit: Int): List<WebSource> {
+        val languages = when {
+            query.any { it in "іїєґІЇЄҐ" } -> listOf("uk", "ru", "en")
+            query.any { it in '\u0400'..'\u04FF' } -> listOf("ru", "uk", "en")
+            else -> listOf("en", "uk", "ru")
+        }
+        for (language in languages) {
+            val address = "https://" + language + ".wikipedia.org/w/api.php?action=query&list=search&srsearch=" +
+                URLEncoder.encode(query, "UTF-8") + "&srlimit=" + limit.coerceIn(1, 5) + "&format=json&utf8=1"
+            val root = JSONObject(get(address, "Wikipedia"))
+            val items = root.optJSONObject("query")?.optJSONArray("search") ?: continue
+            if (items.length() == 0) continue
+            return (0 until items.length()).mapNotNull { index ->
+                val item = items.optJSONObject(index) ?: return@mapNotNull null
+                val title = item.optString("title").takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                val snippet = item.optString("snippet").replace(Regex("(?is)<[^>]+>"), " ")
+                    .replace("&quot;", "\"").replace("&#39;", "'").take(900)
+                val page = URLEncoder.encode(title.replace(' ', '_'), "UTF-8")
+                WebSource(title.take(240), "https://" + language + ".wikipedia.org/wiki/" + page, snippet, "Wikipedia (" + language + ")")
+            }
+        }
+        return emptyList()
     }
 
     private fun rss(address: String, provider: String, limit: Int): List<WebSource> {
@@ -218,6 +245,7 @@ private object BackgroundWebSearch {
                 "DuckDuckGo" -> host == "duckduckgo.com" || host.endsWith(".duckduckgo.com")
                 "Mojeek" -> host == "mojeek.com" || host.endsWith(".mojeek.com")
                 "Startpage" -> host == "startpage.com" || host.endsWith(".startpage.com")
+                "Wikipedia" -> host.endsWith(".wikipedia.org")
                 else -> false
             }
             check(trusted) { provider + " redirected outside its search domain" }
