@@ -214,7 +214,7 @@ object WebSearch {
             connection.readTimeout = 12000
             connection.instanceFollowRedirects = true
             connection.useCaches = false
-            connection.setRequestProperty("User-Agent", "OffForgeAI/0.6 (Android; multi-source research)")
+            connection.setRequestProperty("User-Agent", "KAVERN/0.7 (Android; multi-source research)")
             connection.setRequestProperty("Accept", "application/rss+xml, application/xml, text/html;q=0.9, */*;q=0.8")
             val code = connection.responseCode
             if (searchGeneration.get() != generation) throw CancellationException("Веб-поиск отменён.")

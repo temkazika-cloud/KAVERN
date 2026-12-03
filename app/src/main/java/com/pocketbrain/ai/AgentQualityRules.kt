@@ -26,6 +26,54 @@ internal object AgentQualityRules {
             .replace(Regex("\\s+"), " ").trim().take(maxChars)
     }
 
+    data class ResearchAssessment(
+        val coverage: Double,
+        val sourceCount: Int,
+        val providerCount: Int,
+        val publisherCount: Int,
+        val injectionCount: Int,
+        val warnings: List<String>
+    ) {
+        val hasAdequateEvidence: Boolean
+            get() = sourceCount >= 3 && coverage >= 0.35 && publisherCount >= 2
+    }
+
+    /**
+     * Split genuinely multi-part questions into a small bounded set of searches.
+     * Keep the original query first so decomposition never replaces user intent.
+     */
+    fun researchQueries(raw: String, maxQueries: Int = 3): List<String> {
+        require(maxQueries in 1..3)
+        val original = normalizeQuery(raw)
+        if (original.isBlank()) return emptyList()
+        if (maxQueries == 1) return listOf(original)
+        val candidates = Regex("(?<=[.!?;\\n])\\s*|\\s+(?:и|and|а также|as well as)\\s+", RegexOption.IGNORE_CASE)
+            .split(original)
+            .map { normalizeQuery(it, 180) }
+            .filter { terms(it).size >= 3 && it.length >= 16 }
+        return (listOf(original) + candidates)
+            .distinctBy { it.lowercase(Locale.ROOT) }
+            .take(maxQueries)
+    }
+
+    /** Measure evidence coverage and diversity without pretending search engines are publishers. */
+    fun assessResearch(query: String, sources: List<WebSource>): ResearchAssessment {
+        val domains = sources.mapNotNull { source ->
+            runCatching { URI(source.url).host?.lowercase(Locale.ROOT)?.removePrefix("www.") }.getOrNull()
+        }.filter { it.isNotBlank() }.distinct()
+        val injections = sources.count { containsPromptInjection(it.title + " " + it.snippet) }
+        val coverage = coverageScore(query, sources)
+        val providers = providerCount(sources)
+        val warnings = buildList {
+            if (sources.size < 3) add("few_sources")
+            if (coverage < 0.35) add("low_query_coverage")
+            if (providers < 2) add("single_search_provider")
+            if (domains.size < 2) add("low_publisher_diversity")
+            if (injections > 0) add("prompt_injection_detected")
+        }
+        return ResearchAssessment(coverage, sources.size, providers, domains.size, injections, warnings)
+    }
+
     // 2. Extract language-neutral terms while excluding common filler words.
     fun terms(text: String): Set<String> =
         Regex("[\\p{L}\\p{N}]{3,}").findAll(text.lowercase(Locale.ROOT))
@@ -133,6 +181,22 @@ internal object AgentQualityRules {
             append("Snippet: ").append(snippet)
         }
         return SecurityKernel.untrustedBlock(SecurityKernel.TrustSource.WEB, body, 2400)
+    }
+
+    /** Build a deterministic, user-visible bibliography from the exact evidence used. */
+    fun formatSourceReferences(sources: List<WebSource>, maxSources: Int = 12): String {
+        require(maxSources in 1..20)
+        val unique = deduplicateEvidence(filterSafeEvidence(sources)).take(maxSources)
+        if (unique.isEmpty()) return ""
+        return buildString {
+            append("ИСТОЧНИКИ\n")
+            unique.forEachIndexed { index, source ->
+                append("[").append(index + 1).append("] ")
+                    .append(source.title.replace(Regex("\\s+"), " ").take(180))
+                    .append("\\n").append(source.url.take(1000))
+                    .append("\\n")
+            }
+        }.trimEnd()
     }
 
     // 15. Detect high-risk code patterns for an explicit final review warning.
