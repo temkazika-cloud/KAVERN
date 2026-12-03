@@ -61,6 +61,7 @@ class MainActivity : Activity() {
     private lateinit var micButton: Button
     private lateinit var autoSpeechButton: Button
     private lateinit var onlineAgents: OnlineAgentSwarm
+    private lateinit var githubClient: GitHubRepositoryClient
     private lateinit var scrollView: ScrollView
     private lateinit var deviceCapabilities: DeviceCapabilities
     private lateinit var recommendedModel: LocalModelOption
@@ -90,6 +91,7 @@ class MainActivity : Activity() {
         database = BrainDatabase(this)
         engine = BrainEngine(database)
         onlineAgents = OnlineAgentSwarm(this)
+        githubClient = GitHubRepositoryClient(this)
         reasoningEffort = ReasoningEffort.fromStorage(
             getSharedPreferences(PREFERENCES, MODE_PRIVATE).getString(KEY_REASONING_EFFORT, null)
         )
@@ -398,6 +400,7 @@ class MainActivity : Activity() {
             "↪  Выход" to { finish() }
         ) else listOf(
             "＋  Новый чат" to { startNewChat() },
+            "⌘  KAVERN Code" to { showCodeWorkspace() },
             "◉  Чаты и история" to { showConversationHistory() },
             "⚙  Настройки" to { showSettingsMenu() },
             "◈  Память" to { showMemory() },
@@ -441,6 +444,117 @@ class MainActivity : Activity() {
         ).apply { duration = 220; fillAfter = true })
     }
 
+    private fun showCodeWorkspace() {
+        val prefs = getSharedPreferences("kavern_code_workspace", MODE_PRIVATE)
+        val dialog = android.app.Dialog(this)
+        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(12), dp(14), dp(14)); setBackgroundColor(0xFF0D0D16.toInt()) }
+        val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        header.addView(TextView(this).apply { text = "KAVERN CODE"; textSize = 20f; setTypeface(null, android.graphics.Typeface.BOLD); setTextColor(0xFFF4F0FF.toInt()) }, LinearLayout.LayoutParams(0, dp(48), 1f))
+        header.addView(Button(this).apply { text = "✕"; setOnClickListener { dialog.dismiss() } }, LinearLayout.LayoutParams(dp(48), dp(44)))
+        root.addView(header)
+        val scroll = ScrollView(this)
+        val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(6), 0, dp(18)) }
+        scroll.addView(content)
+        root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        fun field(hintText: String, value: String = ""): EditText = EditText(this).apply { hint = hintText; setText(value); setTextColor(0xFFF0ECFA.toInt()); setHintTextColor(0xFF8E89A6.toInt()); textSize = 14f; maxLines = 2; setPadding(dp(12), dp(8), dp(12), dp(8)); background = roundedBackground(0xFF191824.toInt(), 0xFF39334F.toInt(), 12) }
+        fun label(value: String) { content.addView(TextView(this).apply { text = value; textSize = 12f; setTextColor(0xFFAAA3C2.toInt()); setPadding(dp(2), dp(9), dp(2), dp(4)) }) }
+        fun addField(title: String, view: EditText) { label(title); content.addView(view, LinearLayout.LayoutParams(-1, dp(48))) }
+        fun actionButton(title: String, action: () -> Unit): Button = Button(this).apply { text = title; isAllCaps = false; textSize = 13f; setTextColor(0xFFF2EEFF.toInt()); background = roundedBackground(0xFF29213D.toInt(), 0xFF5B438F.toInt(), 14); setOnClickListener { action() } }
+        val taskInput = field("Опиши, какой код нужно создать или исправить").apply { minLines = 2; maxLines = 4 }
+        addField("ЗАДАЧА ДЛЯ АГЕНТА", taskInput)
+        val repoInput = field("owner/repository", prefs.getString("repo", "").orEmpty())
+        val branchInput = field("Ветка", prefs.getString("branch", "main").orEmpty())
+        val directoryInput = field("Папка репозитория", prefs.getString("directory", "").orEmpty())
+        val pathInput = field("Путь к файлу, например app/src/main.kt", prefs.getString("path", "").orEmpty())
+        addField("GITHUB REPOSITORY", repoInput)
+        addField("ВЕТКА", branchInput)
+        addField("ПАПКА ДЛЯ ПРОСМОТРА", directoryInput)
+        addField("ФАЙЛ", pathInput)
+        val editor = EditText(this).apply { hint = "Код появится здесь. Можно редактировать вручную."; setText(prefs.getString("draft", "").orEmpty()); setTextColor(0xFFE9E7F1.toInt()); setHintTextColor(0xFF827D99.toInt()); textSize = 13f; typeface = android.graphics.Typeface.MONOSPACE; gravity = Gravity.TOP or Gravity.START; inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS; minLines = 14; maxLines = 80; setHorizontallyScrolling(true); setPadding(dp(12), dp(12), dp(12), dp(12)); background = roundedBackground(0xFF11121B.toInt(), 0xFF39334F.toInt(), 12) }
+        label("РЕДАКТОР КОДА")
+        content.addView(editor, LinearLayout.LayoutParams(-1, dp(320)))
+        val statusLabel = TextView(this).apply { text = if (engine.hasModel) "Локальная модель готова. Интернет-инструменты подключаются только при наличии сети." else "Сначала загрузи GGUF-модель для генерации кода."; textSize = 12f; setTextColor(0xFFB5AEC9.toInt()); setPadding(dp(3), dp(8), dp(3), dp(8)) }
+        content.addView(statusLabel)
+        var loadedSha: String? = null
+        var loadedPath: String? = null
+        var actionRunning = false
+        fun saveDraft() { prefs.edit().putString("repo", repoInput.text.toString()).putString("branch", branchInput.text.toString()).putString("directory", directoryInput.text.toString()).putString("path", pathInput.text.toString()).putString("draft", editor.text.toString().take(900_000)).apply() }
+        fun runAction(labelText: String, block: suspend () -> Unit) {
+            if (actionRunning) return
+            actionRunning = true
+            statusLabel.text = labelText
+            activityScope.launch {
+                try { block() } catch (error: Exception) { statusLabel.text = error.message ?: "Операция не выполнена." } finally { actionRunning = false }
+            }
+        }
+        fun showTokenDialog() {
+            val tokenInput = EditText(this).apply { hint = "github_pat_…"; inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD; maxLines = 1 }
+            val panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(8), dp(20), dp(8)); addView(TextView(this@MainActivity).apply { text = "Создай Fine-grained personal access token на GitHub и дай доступ только к нужному репозиторию: Contents → Read and write. Токен хранится зашифрованным через Android Keystore и отправляется только на api.github.com. Не вставляй токен в чат."; textSize = 13f; setTextColor(0xFFE0DCEC.toInt()) }); addView(tokenInput, LinearLayout.LayoutParams(-1, dp(54))) }
+            AlertDialog.Builder(this).setTitle("Подключить GitHub").setView(panel)
+                .setPositiveButton("СОХРАНИТЬ") { _, _ -> try { githubClient.saveToken(tokenInput.text.toString()); tokenInput.setText(""); statusLabel.text = "GitHub подключён." } catch (error: Exception) { statusLabel.text = error.message ?: "Не удалось сохранить GitHub token." } }
+                .setNeutralButton("ОТКЛЮЧИТЬ") { _, _ -> githubClient.clearToken(); statusLabel.text = "GitHub отключён." }
+                .setNegativeButton("ОТМЕНА", null).show()
+        }
+        fun loadGitHubFile() {
+            val repo = repoInput.text.toString().trim(); val branch = branchInput.text.toString().trim().ifBlank { "main" }; val path = pathInput.text.toString().trim()
+            if (path.isBlank()) { statusLabel.text = "Укажи путь к файлу."; return }
+            runAction("ЗАГРУЗКА ФАЙЛА ИЗ GITHUB…") { val file = withContext(Dispatchers.IO) { githubClient.readFile(repo, branch, path) }; editor.setText(file.text); loadedSha = file.sha; loadedPath = file.path; statusLabel.text = "Открыт ${file.path}. Изменения ещё не отправлены в GitHub." }
+        }
+        fun browseGitHubDirectory() {
+            val repo = repoInput.text.toString().trim(); val branch = branchInput.text.toString().trim().ifBlank { "main" }; val directory = directoryInput.text.toString().trim()
+            runAction("ПОЛУЧЕНИЕ СПИСКА ФАЙЛОВ…") {
+                val entries = withContext(Dispatchers.IO) { githubClient.listFiles(repo, branch, directory) }
+                if (entries.isEmpty()) { statusLabel.text = "В этой папке нет доступных файлов."; return@runAction }
+                val labels = entries.map { (if (it.type == "dir") "ПАПКА  " else "ФАЙЛ  ") + it.name }.toTypedArray()
+                AlertDialog.Builder(this@MainActivity).setTitle(if (directory.isBlank()) repo else directory).setItems(labels) { _, index ->
+                    val entry = entries[index]
+                    if (entry.type == "dir") { directoryInput.setText(entry.path); browseGitHubDirectory() }
+                    else { pathInput.setText(entry.path); loadGitHubFile() }
+                }.setNegativeButton("ЗАКРЫТЬ", null).show()
+                statusLabel.text = "Найдено элементов: ${entries.size}. Выбери файл или папку."
+            }
+        }
+        val topActions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        topActions.addView(actionButton("СГЕНЕРИРОВАТЬ КОД") {
+            val prompt = taskInput.text.toString().trim()
+            if (prompt.isBlank()) { statusLabel.text = "Сначала опиши задачу."; return@actionButton }
+            if (!engine.hasModel) { statusLabel.text = "Загрузи локальную GGUF-модель в основном чате."; return@actionButton }
+            runAction("ПЛАНИРОВАНИЕ И ГЕНЕРАЦИЯ КОДА…") {
+                val canSearch = NetworkState.hasValidatedInternet(this@MainActivity) && (onlineSearchEnabled || WebSearch.shouldSearch(prompt))
+                val sources = if (canSearch) WebSearch.search(prompt, 10) else emptyList()
+                val expanded = if (sources.isNotEmpty() && NetworkState.hasValidatedInternet(this@MainActivity)) withContext(Dispatchers.IO) { WebPageReader.expand(sources, 4) } else emptyList()
+                val context = (expanded.ifEmpty { sources }).joinToString("\\n\\n") { "Источник: ${it.title} (${it.provider})\\nURL: ${it.url}\\n${it.snippet}" }.take(8000)
+                val result = pipeline.run(question = prompt, onlineSearch = sources.isNotEmpty(), externalContext = context, codingTimeBudgetMillis = codingTimeBudgetMillis) { stage -> runOnUiThread { statusLabel.text = stage } }
+                editor.setText(result.answer)
+                saveDraft()
+                statusLabel.text = "Готово. Просмотри код, затем сохрани его локально или отправь в GitHub."
+            }
+        }, LinearLayout.LayoutParams(0, dp(52), 1f))
+        topActions.addView(actionButton("GITHUB TOKEN") { showTokenDialog() }, LinearLayout.LayoutParams(dp(128), dp(52)))
+        content.addView(topActions)
+        val githubActions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        githubActions.addView(actionButton("ФАЙЛЫ") { browseGitHubDirectory() }, LinearLayout.LayoutParams(0, dp(48), 1f))
+        githubActions.addView(actionButton("ОТКРЫТЬ") { loadGitHubFile() }, LinearLayout.LayoutParams(0, dp(48), 1f))
+        githubActions.addView(actionButton("СОХРАНИТЬ") {
+            val repo = repoInput.text.toString().trim(); val branch = branchInput.text.toString().trim().ifBlank { "main" }; val path = pathInput.text.toString().trim(); val source = editor.text.toString()
+            if (path.isBlank()) { statusLabel.text = "Укажи путь файла для сохранения."; return@actionButton }
+            if (source.isBlank()) { statusLabel.text = "Редактор пуст."; return@actionButton }
+            runAction("ОТПРАВКА ИЗМЕНЕНИЙ В GITHUB…") {
+                val sha = if (loadedPath == path) loadedSha else null
+                val saved = withContext(Dispatchers.IO) { githubClient.saveFile(repo, branch, path, source, sha, "Update $path from KAVERN Code") }
+                loadedSha = saved.sha; loadedPath = path; saveDraft()
+                statusLabel.text = if (saved.commitUrl.isNotBlank()) "Коммит создан: ${saved.commitUrl}" else "Файл сохранён в GitHub."
+            }
+        }, LinearLayout.LayoutParams(0, dp(48), 1f))
+        content.addView(githubActions)
+        content.addView(actionButton("СОХРАНИТЬ ЧЕРНОВИК НА УСТРОЙСТВЕ") { saveDraft(); statusLabel.text = "Черновик сохранён локально." }, LinearLayout.LayoutParams(-1, dp(46)))
+        dialog.setContentView(root)
+        dialog.setOnDismissListener { saveDraft() }
+        dialog.show()
+        dialog.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(0xFF0D0D16.toInt()))
+        dialog.window?.setLayout(-1, -1)
+        dialog.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+    }
     private fun showSettingsMenu() {
         val items = arrayOf(
             "Модель: выбрать GGUF",
@@ -1458,7 +1572,8 @@ class MainActivity : Activity() {
             return
         }
 
-        val useOnlineSearch = searchOverride ?: onlineSearchEnabled
+        val searchRequested = searchOverride ?: (onlineSearchEnabled || WebSearch.shouldSearch(question))
+        val useOnlineSearch = searchRequested && NetworkState.hasValidatedInternet(this)
         appendMessage("Ты", displayQuestion)
         input.setText("")
         setBusy(true, if (useOnlineSearch) "ПОИСК ПО НЕСКОЛЬКИМ САЙТАМ…" else "ЗАПУСК АГЕНТОВ…")
@@ -1494,16 +1609,22 @@ class MainActivity : Activity() {
                     }
                     return@launch
                 }
-                val sources = if (useOnlineSearch) {
-                    WebSearch.search(question, 8)
+                val sources = if (useOnlineSearch && NetworkState.hasValidatedInternet(this)) {
+                    WebSearch.search(question, 12)
                 } else emptyList()
-                val webContext = sources.joinToString("\n\n") {
+                val expandedSources = if (sources.isNotEmpty() && NetworkState.hasValidatedInternet(this)) {
+                    withContext(Dispatchers.IO) { WebPageReader.expand(sources, 5) }
+                } else emptyList()
+                val evidenceSources = expandedSources.ifEmpty { sources }
+                val webContext = evidenceSources.joinToString("\n\n") {
                     "Источник: " + it.title + " (" + it.provider + ")\nURL: " + it.url + "\nФрагмент: " + it.snippet
-                }.take(7000)
+                }.take(9000)
                 val memoryContext = withContext(Dispatchers.IO) { database.memoryContext(question, 6) }
-                val remoteResults = withContext(Dispatchers.IO) {
-                    onlineAgents.run(question, if (onlineAgents.isMemorySharingEnabled()) memoryContext else "", webContext)
-                }
+                val remoteResults = if (NetworkState.hasValidatedInternet(this)) {
+                    withContext(Dispatchers.IO) {
+                        onlineAgents.run(question, if (onlineAgents.isMemorySharingEnabled()) memoryContext else "", webContext)
+                    }
+                } else emptyList()
                 val successfulAgents = remoteResults.filter { !it.answer.isNullOrBlank() }
                 val remoteContext = successfulAgents.joinToString("\n\n") {
                     "Онлайн-агент: " + it.provider + " / " + it.model + "\n" + it.answer
