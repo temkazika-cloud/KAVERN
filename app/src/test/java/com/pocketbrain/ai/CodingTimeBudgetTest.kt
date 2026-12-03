@@ -29,6 +29,8 @@ class CodingTimeBudgetTest {
     @Test fun detectsProgrammingRequestsButNotOrdinaryQuestions() {
         assertTrue(CodingTimeBudget.isCodeTask("Напиши скрипт для Godot"))
         assertTrue(CodingTimeBudget.isCodeTask("Debug this Kotlin function"))
+        assertTrue(CodingTimeBudget.isCodeTask("Добавь функцию в приложение"))
+        assertTrue(CodingTimeBudget.isCodeTask("Исправь баг в Godot"))
         assertFalse(CodingTimeBudget.isCodeTask("Какая погода завтра?"))
     }
 }
