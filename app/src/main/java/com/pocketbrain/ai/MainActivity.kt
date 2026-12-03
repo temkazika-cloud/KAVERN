@@ -712,7 +712,13 @@ class MainActivity : Activity() {
             settings.javaScriptEnabled = true
             settings.allowFileAccess = false
             settings.allowContentAccess = false
+            settings.blockNetworkLoads = true
+            settings.domStorageEnabled = false
             webViewClient = object : androidx.webkit.WebViewClientCompat() {
+                override fun shouldOverrideUrlLoading(
+                    view: android.webkit.WebView,
+                    request: android.webkit.WebResourceRequest
+                ): Boolean = !request.url.host.equals("appassets.androidplatform.net", true)
                 override fun shouldInterceptRequest(
                     view: android.webkit.WebView,
                     request: android.webkit.WebResourceRequest
