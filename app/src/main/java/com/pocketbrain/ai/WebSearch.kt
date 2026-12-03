@@ -103,6 +103,7 @@ object WebSearch {
             async(Dispatchers.IO) { safeSearch(generation) { searchBing(clean, safeLimit, generation) } },
             async(Dispatchers.IO) { safeSearch(generation) { searchDuckDuckGo(clean, safeLimit, generation) } },
             async(Dispatchers.IO) { safeSearch(generation) { searchMojeek(clean, safeLimit, generation) } },
+            async(Dispatchers.IO) { safeSearch(generation) { searchStartpage(clean, safeLimit, generation) } },
             async(Dispatchers.IO) { safeSearch(generation) { searchGoogleNews(clean, safeLimit, generation) } },
             async(Dispatchers.IO) {
                 safeSearch(generation) {
@@ -193,6 +194,11 @@ object WebSearch {
         return WebSearchRules.parseHtmlResults(httpGet(address, generation), "DuckDuckGo", limit)
     }
 
+    private fun searchStartpage(query: String, limit: Int, generation: Long): List<WebSource> {
+        val address = "https://www.startpage.com/sp/search?query=" + URLEncoder.encode(query, "UTF-8")
+        return WebSearchRules.parseHtmlResults(httpGet(address, generation), "Startpage", limit)
+    }
+
     private fun searchMojeek(query: String, limit: Int, generation: Long): List<WebSource> {
         val address = "https://www.mojeek.com/search?q=" + URLEncoder.encode(query, "UTF-8")
         return WebSearchRules.parseHtmlResults(httpGet(address, generation), "Mojeek", limit)
@@ -235,6 +241,7 @@ object WebSearch {
             originalHost.endsWith("duckduckgo.com", true) -> "duckduckgo.com"
             originalHost.endsWith("mojeek.com", true) -> "mojeek.com"
             originalHost.endsWith("google.com", true) -> "google.com"
+            originalHost.endsWith("startpage.com", true) -> "startpage.com"
             else -> return originalHost.equals(finalHost, ignoreCase = true)
         }
         return finalHost.equals(root, true) || finalHost.endsWith(".$root", true)
