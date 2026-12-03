@@ -58,21 +58,21 @@ internal class CreativeMediaClient(context: Context) {
         val requestId = submitted.optString("request_id")
         if (requestId.isBlank()) throw IOException("FAL не вернул ID задачи.")
         var completed: JSONObject? = null
-        repeat(MAX_POLL_ATTEMPTS) {
+        for (attempt in 0 until MAX_POLL_ATTEMPTS) {
             ensureNetwork()
             val state = try {
                 requestJson("GET", statusUrl, null, "Key $key", "queue.fal.run")
             } catch (error: Exception) {
                 if (!NetworkState.hasValidatedInternet(appContext)) {
                     delay(NETWORK_RETRY_MS)
-                    return@repeat
+                    continue
                 }
                 throw error
             }
             when (state.optString("status").uppercase()) {
                 "COMPLETED" -> {
                     completed = requestJson("GET", responseUrl, null, "Key $key", "queue.fal.run")
-                    return@repeat
+                    break
                 }
                 "FAILED", "CANCELLED", "CANCELED" -> throw IOException(
                     state.optString("error").ifBlank { "FAL не смог создать изображение." }
@@ -117,14 +117,14 @@ internal class CreativeMediaClient(context: Context) {
         var thumbnailUrl = ""
         var failure = ""
         var succeeded = false
-        repeat(MAX_POLL_ATTEMPTS) {
+        for (attempt in 0 until MAX_POLL_ATTEMPTS) {
             ensureNetwork()
             val task = try {
                 requestJson("GET", taskUrl, null, "Bearer $key", "api.meshy.ai")
             } catch (error: Exception) {
                 if (!NetworkState.hasValidatedInternet(appContext)) {
                     delay(NETWORK_RETRY_MS)
-                    return@repeat
+                    continue
                 }
                 throw error
             }
@@ -135,7 +135,7 @@ internal class CreativeMediaClient(context: Context) {
                     modelUrl = modelUrls.optString("glb")
                     thumbnailUrl = output.optString("thumbnail_url")
                     succeeded = true
-                    return@repeat
+                    break
                 }
                 "FAILED" -> {
                     failure = task.optJSONObject("task_error")?.optString("message").orEmpty()
