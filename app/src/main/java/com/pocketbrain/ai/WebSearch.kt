@@ -94,17 +94,35 @@ object WebSearch {
     }
 
     fun shouldSearch(query: String): Boolean =
-        Regex("(?iu)(найди|найти|поищи|поиск|в интернете|на сайте|открой сайт|проверь сайт|последние новости|сегодня|сейчас|актуальн|источник|ссылк|тик ток|тикток|tiktok|github|гитхаб|reddit|реддит|youtube|ютуб|stack overflow|веб)").containsMatchIn(query)
+        Regex("""(?iu)(найди|найти|поищи|поиск|в интернете|на сайте|открой сайт|проверь сайт|последние новости|сегодня|сейчас|актуальн|источник|ссылк|тик ток|тикток|tiktok|github|гитхаб|reddit|реддит|youtube|ютуб|stack ?overflow|веб|https?://|www\\.)""")
+            .containsMatchIn(query) ||
+            Regex("""(?i)\\b[a-z0-9-]+\\.(com|org|net|io|dev|ai|gov|edu|uk|ua|de|fr|jp|ru|co)\\b""")
+                .containsMatchIn(query)
 
     private fun targetQuery(query: String): String {
-        if (Regex("(?i)site:[a-z0-9.-]+").containsMatchIn(query)) return query
+        if (Regex("""(?i)site:[a-z0-9.-]+""").containsMatchIn(query)) return query
+        val explicitDomain = Regex("""(?i)(?:https?://|www\\.)([a-z0-9.-]+\\.[a-z]{2,})""")
+            .find(query)?.groupValues?.get(1)
+            ?: Regex("""(?i)\\b([a-z0-9-]+(?:\\.[a-z0-9-]+)*\\.(?:com|org|net|io|dev|ai|gov|edu|uk|ua|de|fr|jp|ru|co))\\b""")
+                .find(query)?.groupValues?.get(1)
         val target = when {
-            Regex("(?iu)(тик ?ток|tiktok)").containsMatchIn(query) -> "tiktok.com"
-            Regex("(?iu)(github|гитхаб)").containsMatchIn(query) -> "github.com"
-            Regex("(?iu)(reddit|реддит)").containsMatchIn(query) -> "reddit.com"
-            Regex("(?iu)(youtube|ютуб)").containsMatchIn(query) -> "youtube.com"
-            Regex("(?iu)(stackoverflow|stack overflow)").containsMatchIn(query) -> "stackoverflow.com"
-            else -> null
+            Regex("""(?iu)(тик ?ток|tiktok)""").containsMatchIn(query) -> "tiktok.com"
+            Regex("""(?iu)(github|гитхаб)""").containsMatchIn(query) -> "github.com"
+            Regex("""(?iu)(reddit|реддит)""").containsMatchIn(query) -> "reddit.com"
+            Regex("""(?iu)(youtube|ютуб)""").containsMatchIn(query) -> "youtube.com"
+            Regex("""(?iu)(stackoverflow|stack ?overflow)""").containsMatchIn(query) -> "stackoverflow.com"
+            Regex("""(?iu)(mdn|mozilla developer)""").containsMatchIn(query) -> "developer.mozilla.org"
+            Regex("""(?iu)(hugging ?face)""").containsMatchIn(query) -> "huggingface.co"
+            Regex("""(?iu)(gitlab)""").containsMatchIn(query) -> "gitlab.com"
+            Regex("""(?iu)(openai|open ai)""").containsMatchIn(query) -> "openai.com"
+            Regex("""(?iu)(microsoft learn)""").containsMatchIn(query) -> "learn.microsoft.com"
+            Regex("""(?iu)(wikipedia|википедия)""").containsMatchIn(query) -> "wikipedia.org"
+            Regex("""(?iu)(npm)""").containsMatchIn(query) -> "npmjs.com"
+            Regex("""(?iu)(pypi)""").containsMatchIn(query) -> "pypi.org"
+            Regex("""(?iu)(android developers)""").containsMatchIn(query) -> "developer.android.com"
+            Regex("""(?iu)(instagram)""").containsMatchIn(query) -> "instagram.com"
+            Regex("""(?iu)(twitter|\\bx\\b)""").containsMatchIn(query) -> "x.com"
+            else -> explicitDomain
         }
         return if (target == null) query else "$query site:$target"
     }
