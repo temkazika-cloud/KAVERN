@@ -695,27 +695,50 @@ class MainActivity : Activity() {
 
     private fun appendGeneratedModel(model: GeneratedModel) {
         model.thumbnail?.let { appendGeneratedImage(it) }
-        val viewerLibrary = File(filesDir, "model-viewer-4.4.0.min.js")
-        if (!viewerLibrary.exists()) {
+        val viewerDir = File(filesDir, "kavern_viewer")
+        val viewerLibrary = File(viewerDir, "model-viewer-4.4.0.min.js")
+        if (!viewerLibrary.exists() || !model.file.exists()) {
             appendMessage("KAVERN 3D", "GLB сохранён: ${model.file.name}. Библиотека интерактивного просмотра пока недоступна.")
             return
         }
+        val assetLoader = androidx.webkit.WebViewAssetLoader.Builder()
+            .addPathHandler(
+                "/viewer/",
+                androidx.webkit.WebViewAssetLoader.InternalStoragePathHandler(this, viewerDir)
+            )
+            .build()
         val webView = android.webkit.WebView(this).apply {
             setBackgroundColor(0xFF11121B.toInt())
             settings.javaScriptEnabled = true
-            settings.allowFileAccess = true
+            settings.allowFileAccess = false
             settings.allowContentAccess = false
-            settings.allowFileAccessFromFileURLs = true
-            settings.allowUniversalAccessFromFileURLs = false
-            webViewClient = android.webkit.WebViewClient()
+            webViewClient = object : androidx.webkit.WebViewClientCompat() {
+                override fun shouldInterceptRequest(
+                    view: android.webkit.WebView,
+                    request: android.webkit.WebResourceRequest
+                ): android.webkit.WebResourceResponse? =
+                    assetLoader.shouldInterceptRequest(request.url)
+
+                override fun shouldInterceptRequest(
+                    view: android.webkit.WebView,
+                    url: String
+                ): android.webkit.WebResourceResponse? =
+                    assetLoader.shouldInterceptRequest(android.net.Uri.parse(url))
+            }
         }
         val html = """
             <!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
-            <script type="module" src="model-viewer-4.4.0.min.js"></script>
+            <script type="module" src="/viewer/model-viewer-4.4.0.min.js"></script>
             <style>html,body{margin:0;width:100%;height:100%;background:#11121b}model-viewer{width:100%;height:100%;background:#11121b;--poster-color:#11121b}</style>
-            </head><body><model-viewer src="kavern_media/${model.file.name}" camera-controls auto-rotate shadow-intensity="1" exposure="1" interaction-prompt="auto"></model-viewer></body></html>
+            </head><body><model-viewer src="/viewer/${model.file.name}" camera-controls auto-rotate shadow-intensity="1" exposure="1" interaction-prompt="auto"></model-viewer></body></html>
         """.trimIndent()
-        webView.loadDataWithBaseURL("file://${filesDir.absolutePath}/", html, "text/html", "UTF-8", null)
+        webView.loadDataWithBaseURL(
+            "https://appassets.androidplatform.net/",
+            html,
+            "text/html",
+            "UTF-8",
+            null
+        )
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(2), dp(4), dp(2), dp(8))
@@ -724,6 +747,7 @@ class MainActivity : Activity() {
         chatContent.addView(row)
         scrollView.post { scrollView.fullScroll(ScrollView.FOCUS_DOWN) }
     }
+
     private fun showSettingsMenu() {
         val items = arrayOf(
             "Модель: выбрать GGUF",
