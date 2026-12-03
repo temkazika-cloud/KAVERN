@@ -11,6 +11,7 @@ class SafetyPromptRulesTest {
         assertTrue(prompt.contains("Do not refuse merely because a request mentions"))
         assertTrue(prompt.contains("educational, historical, scientific, fictional"))
         assertTrue(prompt.contains("help with the safe parts"))
+        assertTrue(prompt.contains("ask one concise clarifying question"))
         assertTrue(prompt.contains("concise coding assistant"))
     }
 
