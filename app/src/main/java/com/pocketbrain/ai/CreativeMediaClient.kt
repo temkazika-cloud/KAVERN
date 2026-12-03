@@ -101,7 +101,9 @@ internal class CreativeMediaClient(context: Context) {
                 .put("prompt", cleanPrompt)
                 .put("ai_model", "meshy-7.1")
                 .put("should_texture", true)
-                .put("texture_model", "meshy-6-lite")
+                                .put("texture_model", "meshy-6-lite")
+                .put("should_remesh", true)
+                .put("target_polycount", 50000)
                 .put("target_formats", JSONArray().put("glb"))
                 .put("thumbnail_resolution", 512)
                 .toString(),
