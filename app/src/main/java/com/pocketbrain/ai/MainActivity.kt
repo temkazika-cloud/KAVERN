@@ -1826,10 +1826,10 @@ class MainActivity : Activity() {
                     }
                     return@launch
                 }
-                val sources = if (useOnlineSearch && NetworkState.hasValidatedInternet(this)) {
+                val sources = if (useOnlineSearch && NetworkState.hasValidatedInternet(this@MainActivity)) {
                     WebSearch.search(question, 12)
                 } else emptyList()
-                val expandedSources = if (sources.isNotEmpty() && NetworkState.hasValidatedInternet(this)) {
+                val expandedSources = if (sources.isNotEmpty() && NetworkState.hasValidatedInternet(this@MainActivity)) {
                     withContext(Dispatchers.IO) { WebPageReader.expand(sources, 5) }
                 } else emptyList()
                 val evidenceSources = expandedSources.ifEmpty { sources }
@@ -1837,7 +1837,7 @@ class MainActivity : Activity() {
                     "Источник: " + it.title + " (" + it.provider + ")\nURL: " + it.url + "\nФрагмент: " + it.snippet
                 }.take(9000)
                 val memoryContext = withContext(Dispatchers.IO) { database.memoryContext(question, 6) }
-                val remoteResults = if (NetworkState.hasValidatedInternet(this)) {
+                val remoteResults = if (NetworkState.hasValidatedInternet(this@MainActivity)) {
                     withContext(Dispatchers.IO) {
                         onlineAgents.run(question, if (onlineAgents.isMemorySharingEnabled()) memoryContext else "", webContext)
                     }
