@@ -446,7 +446,8 @@ class MainActivity : Activity() {
             "Усилие рассуждения",
             "Плагины и онлайн-провайдеры",
             "Долговременная память",
-            "Озвучивание ответов: " + if (autoSpeechEnabled) "включено" else "выключено"
+            "Озвучивание ответов: " + if (autoSpeechEnabled) "включено" else "выключено",
+            "Режим разработчика • диагностика модели"
         )
         AlertDialog.Builder(this)
             .setTitle("Настройки KAVERN")
@@ -463,10 +464,85 @@ class MainActivity : Activity() {
                     5 -> showOnlineAgentSettings()
                     6 -> showMemory()
                     7 -> toggleAutoSpeech()
+                    8 -> showDeveloperMode()
                 }
             }
             .setNegativeButton("Закрыть", null)
             .show()
+    }
+
+    /**
+     * Runs isolated prompts through the normal local model path for diagnostics.
+     * It does not bypass prompt rules, tool permissions, or application security.
+     */
+    private fun showDeveloperMode() {
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(8), dp(8), dp(8), dp(4))
+        }
+        panel.addView(TextView(this).apply {
+            text = "Проверка локальной модели без сохранения тестового диалога. " +
+                "Используется обычный системный промпт KAVERN; защита и ограничения инструментов не отключаются. " +
+                "Онлайн-агенты, веб-поиск и инструменты в этом тесте не запускаются."
+            textSize = 13f
+            setTextColor(0xFFB8B2D0.toInt())
+        })
+        val promptInput = EditText(this).apply {
+            hint = "Тестовый запрос для модели…"
+            minLines = 3
+            maxLines = 5
+            setTextColor(0xFFF5F2FF.toInt())
+            setHintTextColor(0xFF85809D.toInt())
+        }
+        panel.addView(promptInput, LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT))
+        val runButton = Button(this).apply {
+            text = "Запустить тест"
+            isAllCaps = false
+        }
+        panel.addView(runButton, LinearLayout.LayoutParams(-1, dp(46)))
+        val resultView = TextView(this).apply {
+            text = "Результат появится здесь."
+            textSize = 14f
+            setTextColor(0xFFE9E5FF.toInt())
+            setPadding(0, dp(10), 0, dp(10))
+            textIsSelectable = true
+        }
+        val resultScroll = ScrollView(this).apply {
+            addView(resultView)
+        }
+        panel.addView(resultScroll, LinearLayout.LayoutParams(-1, dp(220)))
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Режим разработчика")
+            .setView(panel)
+            .setNegativeButton("Закрыть", null)
+            .create()
+
+        runButton.setOnClickListener {
+            val question = promptInput.text.toString().trim()
+            if (question.isEmpty()) {
+                resultView.text = "Введи тестовый запрос."
+                return@setOnClickListener
+            }
+            if (!engine.hasModel) {
+                resultView.text = "Локальная GGUF-модель не загружена. Сначала загрузи модель."
+                return@setOnClickListener
+            }
+            runButton.isEnabled = false
+            resultView.text = "ВЫПОЛНЯЕТСЯ ЛОКАЛЬНЫЙ ТЕСТ…"
+            activityScope.launch {
+                try {
+                    val answer = withContext(Dispatchers.Default) {
+                        engine.answer(question)
+                    }
+                    if (!destroyed) resultView.text = answer
+                } catch (error: Exception) {
+                    if (!destroyed) resultView.text = "Ошибка теста: " + (error.message ?: "неизвестная ошибка")
+                } finally {
+                    runButton.isEnabled = true
+                }
+            }
+        }
+        dialog.show()
     }
 
     private fun showAttachmentMenu() {
