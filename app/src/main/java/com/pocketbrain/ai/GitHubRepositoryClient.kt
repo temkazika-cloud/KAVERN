@@ -50,27 +50,25 @@ internal class GitHubRepositoryClient(context: Context) {
         val suffix = if (path.isBlank()) "" else "/" + encodePath(path)
         val address = "https://api.github.com/repos/$owner/$repo/contents$suffix?ref=" +
             encode(branch.trim().ifBlank { "main" })
-        val json = JSONObject(request("GET", address))
-        return if (json.has("message")) {
-            throw IOException(json.optString("message", "GitHub API error"))
-        } else {
-            emptyList()
-        }.ifEmpty {
-            val array = runCatching { JSONArray(request("GET", address)) }.getOrNull()
-                ?: throw IOException("GitHub вернул неожиданный формат списка файлов.")
-            (0 until array.length()).mapNotNull { index ->
-                val item = array.optJSONObject(index) ?: return@mapNotNull null
-                val type = item.optString("type")
-                if (type != "file" && type != "dir") return@mapNotNull null
-                GitHubFileEntry(
-                    item.optString("name"),
-                    item.optString("path"),
-                    type,
-                    item.optString("sha"),
-                    item.optLong("size")
-                )
-            }.take(100)
+        val response = request("GET", address)
+        val array = try {
+            JSONArray(response)
+        } catch (_: Exception) {
+            val error = runCatching { JSONObject(response).optString("message") }.getOrNull().orEmpty()
+            throw IOException(error.ifBlank { "GitHub вернул неожиданный формат списка файлов." })
         }
+        return (0 until array.length()).mapNotNull { index ->
+            val item = array.optJSONObject(index) ?: return@mapNotNull null
+            val type = item.optString("type")
+            if (type != "file" && type != "dir") return@mapNotNull null
+            GitHubFileEntry(
+                item.optString("name"),
+                item.optString("path"),
+                type,
+                item.optString("sha"),
+                item.optLong("size")
+            )
+        }.take(100)
     }
 
     fun readFile(repository: String, branch: String, path: String): GitHubFileContent {
