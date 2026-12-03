@@ -37,6 +37,7 @@ class AgentPipeline(
         codingTimeBudgetMillis: Long = CodingTimeBudget.DEFAULT_MILLIS,
         onStage: (String) -> Unit = {}
     ): PipelineResult {
+        val codingBudgetStartedAt = System.nanoTime() / 1_000_000L
         val safeQuestion = SecurityKernel.validateUserInput(question)
         val safeExternalContext = SecurityKernel.boundModelOutput(
             externalContext, SecurityKernel.MAX_EXTERNAL_CONTEXT_CHARS
@@ -306,7 +307,7 @@ class AgentPipeline(
                 CodingTimeBudget.isCodeTask(safeQuestion) ||
                 Regex("\\\\b(код|скрипт|программ|code|script|файл|файлы)\\\\b")
                     .containsMatchIn(safeQuestion.lowercase())
-            val codingDeadlineElapsed = System.nanoTime() / 1_000_000L +
+            val codingDeadlineElapsed = codingBudgetStartedAt +
                 codingTimeBudgetMillis.coerceIn(60_000L, CodingTimeBudget.MAX_MILLIS)
             val draftAssessment = AgentIntelligenceRules.assessOutputCompleteness(draft, if (codeTaskPresent) 40 else 12)
             if (!draftAssessment.complete) uncertainCheckpoint = true
