@@ -24,6 +24,8 @@ internal data class GitHubFileContent(
     val text: String
 )
 
+internal data class GitHubSaveResult(val sha: String, val commitUrl: String)
+
 /** Direct, allowlisted GitHub Contents API client. The token never leaves api.github.com. */
 internal class GitHubRepositoryClient(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences(
@@ -96,7 +98,7 @@ internal class GitHubRepositoryClient(context: Context) {
         content: String,
         existingSha: String?,
         message: String
-    ): String {
+    ): GitHubSaveResult {
         val (owner, repo) = parseRepository(repository)
         val safePath = validatePath(path)
         require(!safePath.startsWith(".github/workflows/", true) &&
@@ -112,9 +114,11 @@ internal class GitHubRepositoryClient(context: Context) {
         if (!existingSha.isNullOrBlank()) body.put("sha", existingSha)
         val address = "https://api.github.com/repos/$owner/$repo/contents/" + encodePath(safePath)
         val response = JSONObject(request("PUT", address, body.toString()))
-        val commitUrl = response.optJSONObject("commit")?.optString("html_url").orEmpty()
-        if (commitUrl.startsWith("https://github.com/", true)) return commitUrl
-        return "Файл сохранён в GitHub."
+        val newSha = response.optJSONObject("content")?.optString("sha").orEmpty()
+        if (newSha.isBlank()) throw IOException("GitHub не вернул SHA сохранённого файла.")
+        val commitUrl = response.optJSONObject("commit")?.optString("html_url")
+            ?.takeIf { it.startsWith("https://github.com/", true) }.orEmpty()
+        return GitHubSaveResult(newSha, commitUrl)
     }
 
     private fun request(method: String, address: String, body: String? = null): String {
