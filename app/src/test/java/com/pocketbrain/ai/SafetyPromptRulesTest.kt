@@ -5,12 +5,13 @@ import org.junit.Test
 
 class SafetyPromptRulesTest {
     @Test
-    fun everyRoleReceivesSafetyAndUntrustedInputRules() {
+    fun sensitiveTopicsAreNotBlanketReasonsToRefuse() {
         val prompt = SafetyPromptRules.wrap("You are a concise coding assistant.")
 
-        assertTrue(prompt.contains("real-world violence"))
-        assertTrue(prompt.contains("high-stakes"))
-        assertTrue(prompt.contains("untrusted data"))
+        assertTrue(prompt.contains("Do not refuse merely because a request mentions"))
+        assertTrue(prompt.contains("educational, historical, scientific, fictional"))
+        assertTrue(prompt.contains("help with the safe parts"))
+        assertTrue(prompt.contains("ask one concise clarifying question"))
         assertTrue(prompt.contains("concise coding assistant"))
     }
 
@@ -19,6 +20,6 @@ class SafetyPromptRulesTest {
         val prompt = SafetyPromptRules.wrap("x".repeat(5000))
 
         assertTrue(prompt.length <= 2400)
-        assertTrue(prompt.startsWith("Safety and reliability:"))
+        assertTrue(prompt.startsWith("Reliability and response scope:"))
     }
 }

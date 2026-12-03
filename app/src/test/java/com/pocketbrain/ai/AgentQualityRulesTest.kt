@@ -58,6 +58,16 @@ class AgentQualityRulesTest {
         assertEquals(1, AgentQualityRules.filterSafeEvidence(items).size)
     }
 
+    @Test fun doesNotFilterEvidenceBySensitiveTopicKeywords() {
+        val items = listOf(
+            source("History of military weapons", "https://example.com/history"),
+            source("Cybersecurity research on malware", "https://example.com/research"),
+            source("Public-health study of controlled drugs", "https://example.com/health")
+        )
+
+        assertEquals(items, AgentQualityRules.filterSafeEvidence(items))
+    }
+
     @Test fun capsEvidenceCountAndCharacters() {
         val items = (1..5).map { source("t".repeat(200), "https://example.com/$it", "s".repeat(900)) }
         val capped = AgentQualityRules.capEvidence(items, 2, 500)
