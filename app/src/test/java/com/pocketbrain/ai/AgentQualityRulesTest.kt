@@ -53,6 +53,19 @@ class AgentQualityRulesTest {
         assertEquals("https://another.example/b", result[1].url)
     }
 
+    @Test fun parsesResultLinksFromAdditionalSearchEngines() {
+        val html = """<a class="result__a" href="https://example.com/page">Example result</a>"""
+        val parsed = WebSearchRules.parseHtmlResults(html, "Startpage", 5)
+        assertEquals(1, parsed.size)
+        assertEquals("Example result", parsed.single().title)
+        assertEquals("Startpage", parsed.single().provider)
+    }
+
+    @Test fun ignoresNonHttpsHtmlSearchResults() {
+        val html = """<a class="result__a" href="http://example.com/page">Unsafe result</a>"""
+        assertTrue(WebSearchRules.parseHtmlResults(html, "Startpage", 5).isEmpty())
+    }
+
     @Test fun filtersUnsafeEvidence() {
         val items = listOf(source("good", "https://example.com"), source("bad", "javascript:alert(1)"))
         assertEquals(1, AgentQualityRules.filterSafeEvidence(items).size)

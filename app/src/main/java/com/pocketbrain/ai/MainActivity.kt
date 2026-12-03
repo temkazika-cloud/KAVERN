@@ -446,7 +446,10 @@ class MainActivity : Activity() {
             "Усилие рассуждения",
             "Плагины и онлайн-провайдеры",
             "Долговременная память",
-            "Озвучивание ответов: " + if (autoSpeechEnabled) "включено" else "выключено"
+            "Озвучивание ответов: " + if (autoSpeechEnabled) "включено" else "выключено",
+            "Фоновый агент • исследовать интернет",
+            "Результаты фонового агента",
+            "Остановить фоновое исследование"
         )
         AlertDialog.Builder(this)
             .setTitle("Настройки KAVERN")
@@ -463,6 +466,9 @@ class MainActivity : Activity() {
                     5 -> showOnlineAgentSettings()
                     6 -> showMemory()
                     7 -> toggleAutoSpeech()
+                    8 -> showBackgroundResearchDialog()
+                    9 -> appendMessage("KAVERN • ФОНОВЫЙ ОТЧЁТ", BackgroundResearch.latestReport(this))
+                    10 -> { BackgroundResearch.cancel(this); appendMessage("KAVERN", "Фоновое исследование отменено.") }
                 }
             }
             .setNegativeButton("Закрыть", null)
@@ -770,6 +776,36 @@ class MainActivity : Activity() {
             .show()
     }
 
+    private fun showBackgroundResearchDialog() {
+        val queryInput = EditText(this).apply {
+            hint = "Что исследовать в интернете?"
+            setText(input.text?.toString().orEmpty())
+            minLines = 2
+            maxLines = 4
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Фоновый агент KAVERN")
+            .setMessage("Исследование продолжится после сворачивания приложения. Источники: Bing, DuckDuckGo, Mojeek, Startpage, Google News и Wikipedia. Результаты сохраняются на устройстве.")
+            .setView(queryInput)
+            .setPositiveButton("ЗАПУСТИТЬ") { _, _ ->
+                val query = queryInput.text.toString().trim()
+                if (query.isBlank()) appendMessage("KAVERN", "Укажи тему исследования.")
+                else {
+                    if (android.os.Build.VERSION.SDK_INT >= 33 &&
+                        checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
+                    ) {
+                        requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 407)
+                    }
+                    runCatching { BackgroundResearch.enqueue(this, query) }
+                    .onSuccess { appendMessage("KAVERN", "Фоновое исследование запущено. Отчёт будет в настройках.") }
+                    .onFailure { appendMessage("Ошибка", it.message ?: "Не удалось запустить фоновый агент.") }
+                }
+            }
+            .setNeutralButton("ПОСЛЕДНИЙ ОТЧЁТ") { _, _ -> appendMessage("KAVERN • ФОНОВЫЙ ОТЧЁТ", BackgroundResearch.latestReport(this)) }
+            .setNegativeButton("ОТМЕНА", null)
+            .show()
+    }
     private fun showOnlineAgentSettings() {
         val configured = onlineAgents.configuredProviderIds()
         val options = OnlineAgentSwarm.providers.map { provider ->
