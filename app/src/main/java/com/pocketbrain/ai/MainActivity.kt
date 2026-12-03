@@ -62,6 +62,7 @@ class MainActivity : Activity() {
     private lateinit var autoSpeechButton: Button
     private lateinit var onlineAgents: OnlineAgentSwarm
     private lateinit var githubClient: GitHubRepositoryClient
+    private lateinit var creativeMedia: CreativeMediaClient
     private lateinit var scrollView: ScrollView
     private lateinit var deviceCapabilities: DeviceCapabilities
     private lateinit var recommendedModel: LocalModelOption
@@ -92,6 +93,7 @@ class MainActivity : Activity() {
         engine = BrainEngine(database)
         onlineAgents = OnlineAgentSwarm(this)
         githubClient = GitHubRepositoryClient(this)
+        creativeMedia = CreativeMediaClient(this)
         reasoningEffort = ReasoningEffort.fromStorage(
             getSharedPreferences(PREFERENCES, MODE_PRIVATE).getString(KEY_REASONING_EFFORT, null)
         )
@@ -401,6 +403,8 @@ class MainActivity : Activity() {
         ) else listOf(
             "＋  Новый чат" to { startNewChat() },
             "⌘  KAVERN Code" to { showCodeWorkspace() },
+            "▧  KAVERN Photo" to { showPhotoGenerator() },
+            "◇  KAVERN 3D" to { show3DGenerator() },
             "◉  Чаты и история" to { showConversationHistory() },
             "⚙  Настройки" to { showSettingsMenu() },
             "◈  Память" to { showMemory() },
@@ -554,6 +558,170 @@ class MainActivity : Activity() {
         dialog.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(0xFF0D0D16.toInt()))
         dialog.window?.setLayout(-1, -1)
         dialog.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+    }
+    private fun showPhotoGenerator() {
+        val prompt = EditText(this).apply {
+            hint = "Опиши изображение: стиль, объект, окружение, свет…"
+            setTextColor(0xFFF0ECFA.toInt())
+            setHintTextColor(0xFF8E89A6.toInt())
+            minLines = 3
+            maxLines = 6
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+        }
+        AlertDialog.Builder(this)
+            .setTitle("KAVERN PHOTO")
+            .setMessage("Генерация через FAL FLUX. Используются кредиты твоего аккаунта FAL.")
+            .setView(prompt)
+            .setPositiveButton("СОЗДАТЬ") { _, _ -> startImageGeneration(prompt.text.toString()) }
+            .setNeutralButton("API KEY") { _, _ -> showCreativeKeyDialog(imageProvider = true) }
+            .setNegativeButton("ОТМЕНА", null)
+            .show()
+    }
+
+    private fun show3DGenerator() {
+        val prompt = EditText(this).apply {
+            hint = "Опиши 3D-объект: форма, материалы, детали, назначение…"
+            setTextColor(0xFFF0ECFA.toInt())
+            setHintTextColor(0xFF8E89A6.toInt())
+            minLines = 3
+            maxLines = 6
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+        }
+        AlertDialog.Builder(this)
+            .setTitle("KAVERN 3D")
+            .setMessage("Создание GLB-модели через Meshy. Генерация расходует кредиты Meshy.")
+            .setView(prompt)
+            .setPositiveButton("СОЗДАТЬ") { _, _ -> startModelGeneration(prompt.text.toString()) }
+            .setNeutralButton("API KEY") { _, _ -> showCreativeKeyDialog(imageProvider = false) }
+            .setNegativeButton("ОТМЕНА", null)
+            .show()
+    }
+
+    private fun showCreativeKeyDialog(imageProvider: Boolean) {
+        val prompt = EditText(this).apply {
+            hint = if (imageProvider) "FAL API key" else "Meshy API key"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            maxLines = 1
+        }
+        val provider = if (imageProvider) "FAL" else "Meshy"
+        val message = if (imageProvider) {
+            "Создай ключ в аккаунте FAL. KAVERN хранит его зашифрованным через Android Keystore. Запросы отправляются только на queue.fal.run. На рутованном устройстве локальный ключ всё равно можно извлечь; для максимальной защиты нужен собственный серверный прокси."
+        } else {
+            "Создай API key в Meshy Developer Platform. KAVERN хранит его зашифрованным через Android Keystore. Запросы отправляются только на api.meshy.ai. На рутованном устройстве локальный ключ всё равно можно извлечь; для максимальной защиты нужен собственный серверный прокси."
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Подключить " + provider)
+            .setMessage(message)
+            .setView(prompt)
+            .setPositiveButton("СОХРАНИТЬ") { _, _ ->
+                try {
+                    if (imageProvider) creativeMedia.saveFalKey(prompt.text.toString()) else creativeMedia.saveMeshyKey(prompt.text.toString())
+                    prompt.setText("")
+                    appendMessage("KAVERN", provider + " подключён. Ключ зашифрован на устройстве.")
+                } catch (error: Exception) {
+                    appendMessage("Ошибка", error.message ?: "Не удалось сохранить API key.")
+                }
+            }
+            .setNeutralButton("УДАЛИТЬ КЛЮЧ") { _, _ ->
+                if (imageProvider) creativeMedia.clearFalKey() else creativeMedia.clearMeshyKey()
+                appendMessage("KAVERN", provider + " отключён.")
+            }
+            .setNegativeButton("ОТМЕНА", null)
+            .show()
+    }
+
+    private fun startImageGeneration(prompt: String) {
+        if (prompt.isBlank()) { appendMessage("KAVERN", "Сначала опиши изображение."); return }
+        if (!creativeMedia.hasFalKey()) { showCreativeKeyDialog(imageProvider = true); return }
+        setBusy(true, "KAVERN PHOTO • ГЕНЕРАЦИЯ…")
+        activityScope.launch {
+            try {
+                val result = withContext(Dispatchers.IO) { creativeMedia.generateImage(prompt) }
+                if (!destroyed) {
+                    appendMessage("KAVERN PHOTO", "Изображение создано. Файл сохранён внутри KAVERN.")
+                    appendGeneratedImage(result.file)
+                    status.text = "KAVERN PHOTO • ГОТОВО"
+                }
+            } catch (error: Exception) {
+                if (!destroyed) {
+                    appendMessage("KAVERN PHOTO", error.message ?: "Не удалось создать изображение.")
+                    status.text = "KAVERN PHOTO • ОШИБКА"
+                }
+            } finally { if (!destroyed) setBusy(false) }
+        }
+    }
+
+    private fun startModelGeneration(prompt: String) {
+        if (prompt.isBlank()) { appendMessage("KAVERN", "Сначала опиши 3D-модель."); return }
+        if (!creativeMedia.hasMeshyKey()) { showCreativeKeyDialog(imageProvider = false); return }
+        setBusy(true, "KAVERN 3D • СОЗДАНИЕ МОДЕЛИ…")
+        activityScope.launch {
+            try {
+                val result = withContext(Dispatchers.IO) { creativeMedia.generateModel(prompt) }
+                if (!destroyed) {
+                    appendMessage("KAVERN 3D", "Модель GLB создана и сохранена локально. Её можно вращать прямо в чате.")
+                    appendGeneratedModel(result)
+                    status.text = "KAVERN 3D • ГОТОВО"
+                }
+            } catch (error: Exception) {
+                if (!destroyed) {
+                    appendMessage("KAVERN 3D", error.message ?: "Не удалось создать 3D-модель.")
+                    status.text = "KAVERN 3D • ОШИБКА"
+                }
+            } finally { if (!destroyed) setBusy(false) }
+        }
+    }
+
+    private fun appendGeneratedImage(file: File) {
+        if (!file.exists() || file.length() <= 0L) return
+        val bitmap = android.graphics.BitmapFactory.decodeFile(file.absolutePath) ?: return
+        val image = android.widget.ImageView(this).apply {
+            setImageBitmap(bitmap)
+            adjustViewBounds = true
+            scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+            setBackgroundColor(0xFF15141F.toInt())
+            contentDescription = "Сгенерированное изображение KAVERN"
+        }
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.START
+            setPadding(dp(2), dp(4), dp(2), dp(8))
+            addView(image, LinearLayout.LayoutParams((resources.displayMetrics.widthPixels * 0.82f).toInt(), dp(300)))
+        }
+        chatContent.addView(row)
+        scrollView.post { scrollView.fullScroll(ScrollView.FOCUS_DOWN) }
+    }
+
+    private fun appendGeneratedModel(model: GeneratedModel) {
+        model.thumbnail?.let { appendGeneratedImage(it) }
+        val viewerLibrary = File(filesDir, "model-viewer-4.4.0.min.js")
+        if (!viewerLibrary.exists()) {
+            appendMessage("KAVERN 3D", "GLB сохранён: ${model.file.name}. Библиотека интерактивного просмотра пока недоступна.")
+            return
+        }
+        val webView = android.webkit.WebView(this).apply {
+            setBackgroundColor(0xFF11121B.toInt())
+            settings.javaScriptEnabled = true
+            settings.allowFileAccess = true
+            settings.allowContentAccess = false
+            settings.allowFileAccessFromFileURLs = true
+            settings.allowUniversalAccessFromFileURLs = false
+            webViewClient = android.webkit.WebViewClient()
+        }
+        val html = """
+            <!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
+            <script type="module" src="model-viewer-4.4.0.min.js"></script>
+            <style>html,body{margin:0;width:100%;height:100%;background:#11121b}model-viewer{width:100%;height:100%;background:#11121b;--poster-color:#11121b}</style>
+            </head><body><model-viewer src="kavern_media/${model.file.name}" camera-controls auto-rotate shadow-intensity="1" exposure="1" interaction-prompt="auto"></model-viewer></body></html>
+        """.trimIndent()
+        webView.loadDataWithBaseURL("file://${filesDir.absolutePath}/", html, "text/html", "UTF-8", null)
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(2), dp(4), dp(2), dp(8))
+            addView(webView, LinearLayout.LayoutParams((resources.displayMetrics.widthPixels * 0.9f).toInt(), dp(300)))
+        }
+        chatContent.addView(row)
+        scrollView.post { scrollView.fullScroll(ScrollView.FOCUS_DOWN) }
     }
     private fun showSettingsMenu() {
         val items = arrayOf(
