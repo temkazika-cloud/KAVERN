@@ -786,7 +786,7 @@ class MainActivity : Activity() {
         }
         AlertDialog.Builder(this)
             .setTitle("Фоновый агент KAVERN")
-            .setMessage("Исследование продолжится после сворачивания приложения. Источники: Bing, DuckDuckGo, Mojeek, Startpage и Google News. Результаты сохраняются на устройстве.")
+            .setMessage("Исследование продолжится после сворачивания приложения. Источники: Bing, DuckDuckGo, Mojeek, Startpage, Google News и Wikipedia. Результаты сохраняются на устройстве.")
             .setView(queryInput)
             .setPositiveButton("ЗАПУСТИТЬ") { _, _ ->
                 val query = queryInput.text.toString().trim()
