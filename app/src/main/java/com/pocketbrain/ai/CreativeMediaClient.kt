@@ -20,6 +20,7 @@ internal class CreativeMediaClient(context: Context) {
     private val prefs = appContext.getSharedPreferences("offforge_online_agents", Context.MODE_PRIVATE)
     private val secrets = AndroidSecretStore(prefs)
     private val mediaDir = File(appContext.filesDir, "kavern_media").apply { mkdirs() }
+    private val viewerDir = File(appContext.filesDir, "kavern_viewer").apply { mkdirs() }
 
     fun hasFalKey(): Boolean = !secrets.read(FAL_KEY).isNullOrBlank()
     fun hasMeshyKey(): Boolean = !secrets.read(MESHY_KEY).isNullOrBlank()
@@ -149,7 +150,7 @@ internal class CreativeMediaClient(context: Context) {
         }
         if (!succeeded || modelUrl.isBlank()) throw IOException("Meshy-задача ещё выполняется. Повтори проверку позже.")
         val safeId = taskId.replace(Regex("[^A-Za-z0-9_-]"), "_")
-        val modelFile = File(mediaDir, "model_$safeId.glb")
+        val modelFile = File(viewerDir, "model_$safeId.glb")
         downloadPublicFile(modelUrl, modelFile, 180L * 1024L * 1024L)
         val thumbnailFile = if (thumbnailUrl.startsWith("https://")) {
             val candidate = File(mediaDir, "model_$safeId.jpg")
@@ -165,7 +166,7 @@ internal class CreativeMediaClient(context: Context) {
     }
 
     suspend fun ensureModelViewerLibrary(): File {
-        val library = File(appContext.filesDir, "model-viewer-4.4.0.min.js")
+        val library = File(viewerDir, "model-viewer-4.4.0.min.js")
         if (library.exists() && library.length() > 100_000L) return library
         ensureNetwork()
         downloadPublicFile(MODEL_VIEWER_URL, library, 8L * 1024L * 1024L, setOf("cdn.jsdelivr.net"))
