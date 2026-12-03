@@ -84,7 +84,7 @@ internal object SecurityKernel {
         )
         // Specialized token formats are handled before generic credential assignments.
         apply(
-            Regex("\\b(api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|password|passwd|secret|credential|token)\\b(\\s*[:=]\\s*)(?:\"[^\"]{6,}\"|'[^']{6,}'|[^\\s,;]{8,})"),
+            Regex("(?i)\\b(api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|password|passwd|secret|credential|token)\\b(\\s*[:=]\\s*)(?:\"[^\"]{6,}\"|'[^']{6,}'|[^\\s,;]{8,})"),
             "[REDACTED_CREDENTIAL_ASSIGNMENT]"
         )
         apply(Regex("(?i)\\bBearer\\s+[A-Za-z0-9._~+/=-]{12,}"), "Bearer [REDACTED]")
