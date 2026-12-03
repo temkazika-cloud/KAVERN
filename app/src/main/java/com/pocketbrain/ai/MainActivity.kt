@@ -75,6 +75,7 @@ class MainActivity : Activity() {
     private val executor = Executors.newSingleThreadExecutor()
     private val activityScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     @Volatile private var activeChatJob: Job? = null
+    @Volatile private var activeMediaJob: Job? = null
     @Volatile private var destroyed = false
     @Volatile private var operationCancelled = false
     @Volatile private var activeNetworkConnection: HttpURLConnection? = null
@@ -634,7 +635,7 @@ class MainActivity : Activity() {
         if (prompt.isBlank()) { appendMessage("KAVERN", "Сначала опиши изображение."); return }
         if (!creativeMedia.hasFalKey()) { showCreativeKeyDialog(imageProvider = true); return }
         setBusy(true, "KAVERN PHOTO • ГЕНЕРАЦИЯ…")
-        activityScope.launch {
+        activeMediaJob = activityScope.launch {
             try {
                 val result = withContext(Dispatchers.IO) { creativeMedia.generateImage(prompt) }
                 if (!destroyed) {
@@ -644,18 +645,18 @@ class MainActivity : Activity() {
                 }
             } catch (error: Exception) {
                 if (!destroyed) {
-                    appendMessage("KAVERN PHOTO", error.message ?: "Не удалось создать изображение.")
-                    status.text = "KAVERN PHOTO • ОШИБКА"
+                    appendMessage("KAVERN PHOTO", if (error is kotlinx.coroutines.CancellationException) "Генерация остановлена." else error.message ?: "Не удалось создать изображение.")
+                    status.text = "KAVERN PHOTO • ОСТАНОВЛЕНО"
                 }
             } finally { if (!destroyed) setBusy(false) }
-        }
+        }.also { job -> job.invokeOnCompletion { if (activeMediaJob === job) activeMediaJob = null } }
     }
 
     private fun startModelGeneration(prompt: String) {
         if (prompt.isBlank()) { appendMessage("KAVERN", "Сначала опиши 3D-модель."); return }
         if (!creativeMedia.hasMeshyKey()) { showCreativeKeyDialog(imageProvider = false); return }
         setBusy(true, "KAVERN 3D • СОЗДАНИЕ МОДЕЛИ…")
-        activityScope.launch {
+        activeMediaJob = activityScope.launch {
             try {
                 val result = withContext(Dispatchers.IO) { creativeMedia.generateModel(prompt) }
                 if (!destroyed) {
@@ -665,11 +666,11 @@ class MainActivity : Activity() {
                 }
             } catch (error: Exception) {
                 if (!destroyed) {
-                    appendMessage("KAVERN 3D", error.message ?: "Не удалось создать 3D-модель.")
-                    status.text = "KAVERN 3D • ОШИБКА"
+                    appendMessage("KAVERN 3D", if (error is kotlinx.coroutines.CancellationException) "Создание модели остановлено." else error.message ?: "Не удалось создать 3D-модель.")
+                    status.text = "KAVERN 3D • ОСТАНОВЛЕНО"
                 }
             } finally { if (!destroyed) setBusy(false) }
-        }
+        }.also { job -> job.invokeOnCompletion { if (activeMediaJob === job) activeMediaJob = null } }
     }
 
     private fun appendGeneratedImage(file: File) {
@@ -1893,6 +1894,8 @@ class MainActivity : Activity() {
         operationCancelled = true
         engine.cancelCurrentGeneration()
         activeChatJob?.cancel()
+        activeMediaJob?.cancel()
+        activeMediaJob = null
         onlineAgents.cancelRequests()
         WebSearch.cancelActiveRequests()
         activeNetworkConnection?.disconnect()
