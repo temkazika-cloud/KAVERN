@@ -303,7 +303,8 @@ class AgentPipeline(
                 AgentIntelligenceRules.mergeCheckpoints(verifiedChunks, 12_000), 12_000
             )
             val codeTaskPresent = tasks.any { it.type == "code" } ||
-                Regex("\\b(код|скрипт|программ|code|script|файл|файлы)\\b")
+                CodingTimeBudget.isCodeTask(safeQuestion) ||
+                Regex("\\\\b(код|скрипт|программ|code|script|файл|файлы)\\\\b")
                     .containsMatchIn(safeQuestion.lowercase())
             val codingDeadlineElapsed = System.nanoTime() / 1_000_000L +
                 codingTimeBudgetMillis.coerceIn(60_000L, CodingTimeBudget.MAX_MILLIS)
