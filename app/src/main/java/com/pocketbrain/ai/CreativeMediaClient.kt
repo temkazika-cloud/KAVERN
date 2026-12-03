@@ -161,7 +161,7 @@ internal class CreativeMediaClient(context: Context) {
                 null
             }
         } else null
-        ensureModelViewerLibrary()
+        try { ensureModelViewerLibrary() } catch (_: Exception) { /* GLB is still usable by other viewers. */ }
         return GeneratedModel(modelFile, thumbnailFile, cleanPrompt)
     }
 
