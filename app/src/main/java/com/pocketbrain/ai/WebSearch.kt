@@ -91,19 +91,38 @@ object WebSearch {
         WikipediaSearch.cancelActiveRequests()
     }
 
+    fun shouldSearch(query: String): Boolean =
+        Regex("(?iu)(найди|найти|поищи|поиск|в интернете|на сайте|открой сайт|проверь сайт|последние новости|сегодня|сейчас|актуальн|источник|ссылк|тик ток|тикток|tiktok|github|гитхаб|reddit|реддит|youtube|ютуб|stack overflow|веб)").containsMatchIn(query)
+
+    private fun targetQuery(query: String): String {
+        if (Regex("(?i)site:[a-z0-9.-]+").containsMatchIn(query)) return query
+        val target = when {
+            Regex("(?iu)(тик ?ток|tiktok)").containsMatchIn(query) -> "tiktok.com"
+            Regex("(?iu)(github|гитхаб)").containsMatchIn(query) -> "github.com"
+            Regex("(?iu)(reddit|реддит)").containsMatchIn(query) -> "reddit.com"
+            Regex("(?iu)(youtube|ютуб)").containsMatchIn(query) -> "youtube.com"
+            Regex("(?iu)(stackoverflow|stack overflow)").containsMatchIn(query) -> "stackoverflow.com"
+            else -> null
+        }
+        return if (target == null) query else "$query site:$target"
+    }
+
     suspend fun search(query: String, limit: Int = 8): List<WebSource> = coroutineScope {
         val clean = AgentQualityRules.normalizeQuery(query)
         if (clean.isBlank()) return@coroutineScope emptyList()
+        val targeted = targetQuery(clean)
         val generation = searchGeneration.incrementAndGet()
         val wikipediaGeneration = WikipediaSearch.prepareForSearch()
         val safeLimit = limit.coerceIn(1, 12)
-        // Independent providers run concurrently. One unavailable engine must not
-        // prevent results from the others; cancellation still propagates immediately.
+        // Each provider is isolated: one blocked or offline engine cannot kill the full search.
         val tasks = listOf(
-            async(Dispatchers.IO) { safeSearch(generation) { searchBing(clean, safeLimit, generation) } },
-            async(Dispatchers.IO) { safeSearch(generation) { searchDuckDuckGo(clean, safeLimit, generation) } },
-            async(Dispatchers.IO) { safeSearch(generation) { searchMojeek(clean, safeLimit, generation) } },
-            async(Dispatchers.IO) { safeSearch(generation) { searchGoogleNews(clean, safeLimit, generation) } },
+            async(Dispatchers.IO) { safeSearch(generation) { searchBing(targeted, safeLimit, generation) } },
+            async(Dispatchers.IO) { safeSearch(generation) { searchDuckDuckGo(targeted, safeLimit, generation) } },
+            async(Dispatchers.IO) { safeSearch(generation) { searchMojeek(targeted, safeLimit, generation) } },
+            async(Dispatchers.IO) { safeSearch(generation) { searchGoogleNews(targeted, safeLimit, generation) } },
+            async(Dispatchers.IO) { safeSearch(generation) { searchStartpage(targeted, safeLimit, generation) } },
+            async(Dispatchers.IO) { safeSearch(generation) { searchEcosia(targeted, safeLimit, generation) } },
+            async(Dispatchers.IO) { safeSearch(generation) { searchYahoo(targeted, safeLimit, generation) } },
             async(Dispatchers.IO) {
                 safeSearch(generation) {
                     WikipediaSearch.search(clean, minOf(3, safeLimit), wikipediaGeneration).map {
@@ -118,10 +137,9 @@ object WebSearch {
         AgentQualityRules.capEvidence(
             AgentQualityRules.deduplicateEvidence(AgentQualityRules.rankEvidence(clean, safeEvidence)),
             safeLimit,
-            6000
+            10_000
         )
     }
-
     private fun safeSearch(generation: Long, block: () -> List<WebSource>): List<WebSource> = try {
         if (searchGeneration.get() != generation) throw CancellationException("Веб-поиск отменён.")
         block().also {
@@ -139,6 +157,20 @@ object WebSearch {
         return parseRss(httpGet(address, generation), "Bing", limit)
     }
 
+    private fun searchStartpage(query: String, limit: Int, generation: Long): List<WebSource> {
+        val address = "https://www.startpage.com/sp/search?query=" + URLEncoder.encode(query, "UTF-8")
+        return WebSearchRules.parseHtmlResults(httpGet(address, generation), "Startpage", limit)
+    }
+
+    private fun searchEcosia(query: String, limit: Int, generation: Long): List<WebSource> {
+        val address = "https://www.ecosia.org/search?q=" + URLEncoder.encode(query, "UTF-8")
+        return WebSearchRules.parseHtmlResults(httpGet(address, generation), "Ecosia", limit)
+    }
+
+    private fun searchYahoo(query: String, limit: Int, generation: Long): List<WebSource> {
+        val address = "https://search.yahoo.com/rss?p=" + URLEncoder.encode(query, "UTF-8")
+        return parseRss(httpGet(address, generation), "Yahoo", limit)
+    }
     private fun searchGoogleNews(query: String, limit: Int, generation: Long): List<WebSource> {
         val address = "https://news.google.com/rss/search?q=" + URLEncoder.encode(query, "UTF-8") +
             "&hl=uk&gl=UA&ceid=UA:uk"
@@ -235,6 +267,9 @@ object WebSearch {
             originalHost.endsWith("duckduckgo.com", true) -> "duckduckgo.com"
             originalHost.endsWith("mojeek.com", true) -> "mojeek.com"
             originalHost.endsWith("google.com", true) -> "google.com"
+            originalHost.endsWith("startpage.com", true) -> "startpage.com"
+            originalHost.endsWith("ecosia.org", true) -> "ecosia.org"
+            originalHost.endsWith("yahoo.com", true) -> "yahoo.com"
             else -> return originalHost.equals(finalHost, ignoreCase = true)
         }
         return finalHost.equals(root, true) || finalHost.endsWith(".$root", true)
