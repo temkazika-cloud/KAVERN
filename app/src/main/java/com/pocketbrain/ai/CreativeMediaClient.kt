@@ -150,9 +150,13 @@ internal class CreativeMediaClient(context: Context) {
         val modelFile = File(mediaDir, "model_$safeId.glb")
         downloadPublicFile(modelUrl, modelFile, 180L * 1024L * 1024L)
         val thumbnailFile = if (thumbnailUrl.startsWith("https://")) {
-            File(mediaDir, "model_$safeId.jpg").also {
-                runCatching { downloadPublicFile(thumbnailUrl, it, 12L * 1024L * 1024L) }
-            }.takeIf { it.exists() && it.length() > 0L }
+            val candidate = File(mediaDir, "model_$safeId.jpg")
+            try {
+                downloadPublicFile(thumbnailUrl, candidate, 12L * 1024L * 1024L)
+                candidate.takeIf { it.exists() && it.length() > 0L }
+            } catch (_: Exception) {
+                null
+            }
         } else null
         ensureModelViewerLibrary()
         return GeneratedModel(modelFile, thumbnailFile, cleanPrompt)
@@ -168,7 +172,7 @@ internal class CreativeMediaClient(context: Context) {
     }
 
     private suspend fun ensureNetwork() {
-        repeat(120) {
+        repeat(600) {
             if (NetworkState.hasValidatedInternet(appContext)) return
             delay(NETWORK_RETRY_MS)
         }
