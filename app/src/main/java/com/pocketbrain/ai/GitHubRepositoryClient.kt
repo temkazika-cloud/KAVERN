@@ -26,6 +26,27 @@ internal data class GitHubFileContent(
 
 internal data class GitHubSaveResult(val sha: String, val commitUrl: String)
 
+internal object GitHubRepositoryRules {
+    fun parseRepository(value: String): Pair<String, String> {
+        val match = Regex("^([A-Za-z0-9_.-]{1,100})/([A-Za-z0-9_.-]{1,100})$").matchEntire(value.trim())
+            ?: throw IllegalArgumentException("Укажи репозиторий в формате owner/repository.")
+        return match.groupValues[1] to match.groupValues[2]
+    }
+
+    fun validatePath(value: String, allowEmpty: Boolean = false): String {
+        val path = value.trim().removePrefix("/")
+        require((allowEmpty && path.isBlank()) || path.isNotBlank()) { "Укажи путь к файлу." }
+        require(path.length <= 500 && !path.contains("\\") &&
+            path.split('/').none { it == ".." || it == "." || it.isBlank() }) {
+            "Недопустимый путь к файлу."
+        }
+        return path
+    }
+
+    fun isProtectedWorkflowPath(path: String): Boolean =
+        path.equals(".github/workflows", true) || path.startsWith(".github/workflows/", true)
+}
+
 /** Direct, allowlisted GitHub Contents API client. The token never leaves api.github.com. */
 internal class GitHubRepositoryClient(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences(
@@ -47,8 +68,8 @@ internal class GitHubRepositoryClient(context: Context) {
     fun clearToken() = secrets.remove(TOKEN_ID)
 
     fun listFiles(repository: String, branch: String, directory: String = ""): List<GitHubFileEntry> {
-        val (owner, repo) = parseRepository(repository)
-        val path = validatePath(directory, allowEmpty = true)
+        val (owner, repo) = GitHubRepositoryRules.parseRepository(repository)
+        val path = GitHubRepositoryRules.validatePath(directory, allowEmpty = true)
         val suffix = if (path.isBlank()) "" else "/" + encodePath(path)
         val address = "https://api.github.com/repos/$owner/$repo/contents$suffix?ref=" +
             encode(branch.trim().ifBlank { "main" })
@@ -75,7 +96,7 @@ internal class GitHubRepositoryClient(context: Context) {
 
     fun readFile(repository: String, branch: String, path: String): GitHubFileContent {
         val (owner, repo) = parseRepository(repository)
-        val safePath = validatePath(path)
+        val safePath = GitHubRepositoryRules.validatePath(path)
         val address = "https://api.github.com/repos/$owner/$repo/contents/" +
             encodePath(safePath) + "?ref=" + encode(branch.trim().ifBlank { "main" })
         val response = JSONObject(request("GET", address))
@@ -101,8 +122,7 @@ internal class GitHubRepositoryClient(context: Context) {
     ): GitHubSaveResult {
         val (owner, repo) = parseRepository(repository)
         val safePath = validatePath(path)
-        require(!safePath.startsWith(".github/workflows/", true) &&
-            !safePath.equals(".github/workflows", true)) {
+        require(!GitHubRepositoryRules.isProtectedWorkflowPath(safePath)) {
             "KAVERN блокирует прямую запись в GitHub Actions workflows."
         }
         val bytes = content.toByteArray(Charsets.UTF_8)
@@ -154,22 +174,6 @@ internal class GitHubRepositoryClient(context: Context) {
         } finally {
             connection.disconnect()
         }
-    }
-
-    private fun parseRepository(value: String): Pair<String, String> {
-        val match = Regex("^([A-Za-z0-9_.-]{1,100})/([A-Za-z0-9_.-]{1,100})$").matchEntire(value.trim())
-            ?: throw IllegalArgumentException("Укажи репозиторий в формате owner/repository.")
-        return match.groupValues[1] to match.groupValues[2]
-    }
-
-    private fun validatePath(value: String, allowEmpty: Boolean = false): String {
-        val path = value.trim().removePrefix("/")
-        require((allowEmpty && path.isBlank()) || path.isNotBlank()) { "Укажи путь к файлу." }
-        require(path.length <= 500 && !path.contains("\\") &&
-            path.split('/').none { it == ".." || it == "." || it.isBlank() }) {
-            "Недопустимый путь к файлу."
-        }
-        return path
     }
 
     private fun encodePath(path: String): String =
