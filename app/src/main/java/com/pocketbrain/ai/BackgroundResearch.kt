@@ -130,8 +130,8 @@ private object BackgroundWebSearch {
         if (clean.isBlank()) return@coroutineScope emptyList()
         val count = limit.coerceIn(1, 20)
         val batches = listOf(
-            async(Dispatchers.IO) { runCatching { rss("https://www.bing.com/search?format=rss&q=", clean, "Bing", count) }.getOrDefault(emptyList()) },
-            async(Dispatchers.IO) { runCatching { rss("https://news.google.com/rss/search?q=", clean + "&hl=uk&gl=UA&ceid=UA:uk", "Google News", count) }.getOrDefault(emptyList()) },
+            async(Dispatchers.IO) { runCatching { rss("https://www.bing.com/search?format=rss&q=" + URLEncoder.encode(clean, "UTF-8"), "Bing", count) }.getOrDefault(emptyList()) },
+            async(Dispatchers.IO) { runCatching { rss("https://news.google.com/rss/search?q=" + URLEncoder.encode(clean, "UTF-8") + "&hl=uk&gl=UA&ceid=UA:uk", "Google News", count) }.getOrDefault(emptyList()) },
             async(Dispatchers.IO) { runCatching { html("https://lite.duckduckgo.com/lite/?q=", clean, "DuckDuckGo", count) }.getOrDefault(emptyList()) },
             async(Dispatchers.IO) { runCatching { html("https://www.mojeek.com/search?q=", clean, "Mojeek", count) }.getOrDefault(emptyList()) },
             async(Dispatchers.IO) { runCatching { html("https://www.startpage.com/sp/search?query=", clean, "Startpage", count) }.getOrDefault(emptyList()) }
@@ -142,8 +142,8 @@ private object BackgroundWebSearch {
         )
     }
 
-    private fun rss(base: String, query: String, provider: String, limit: Int): List<WebSource> {
-        val xml = get(base + URLEncoder.encode(query, "UTF-8"), provider)
+    private fun rss(address: String, provider: String, limit: Int): List<WebSource> {
+        val xml = get(address, provider)
         val parser = XmlPullParserFactory.newInstance().newPullParser()
         runCatching { parser.setFeature(XmlPullParser.FEATURE_PROCESS_DOCDECL, false) }
         parser.setInput(StringReader(xml))
