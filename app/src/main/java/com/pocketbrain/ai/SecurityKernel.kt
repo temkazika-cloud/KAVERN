@@ -82,7 +82,7 @@ internal object SecurityKernel {
             Regex("-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----[\\s\\S]*?-----END (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----"),
             "[REDACTED_PRIVATE_KEY]"
         )
-        // Specialized token formats are handled before generic credential assignments.
+        // Scrub credential assignments and known provider token formats before remote egress.
         apply(
             Regex("(?i)\\b(api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|password|passwd|secret|credential|token)\\b(\\s*[:=]\\s*)(?:\"[^\"]{6,}\"|'[^']{6,}'|[^\\s,;]{8,})"),
             "[REDACTED_CREDENTIAL_ASSIGNMENT]"
