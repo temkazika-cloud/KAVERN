@@ -195,11 +195,11 @@ private object BackgroundWebSearch {
             check(code in 200..299) { provider + " returned HTTP " + code }
             val host = connection.url.host.lowercase()
             val trusted = when (provider) {
-                "Bing" -> host.endsWith("bing.com")
+                "Bing" -> host == "bing.com" || host.endsWith(".bing.com")
                 "Google News" -> host == "news.google.com" || host.endsWith(".google.com")
-                "DuckDuckGo" -> host.endsWith("duckduckgo.com")
-                "Mojeek" -> host.endsWith("mojeek.com")
-                "Startpage" -> host.endsWith("startpage.com")
+                "DuckDuckGo" -> host == "duckduckgo.com" || host.endsWith(".duckduckgo.com")
+                "Mojeek" -> host == "mojeek.com" || host.endsWith(".mojeek.com")
+                "Startpage" -> host == "startpage.com" || host.endsWith(".startpage.com")
                 else -> false
             }
             check(trusted) { provider + " redirected outside its search domain" }
