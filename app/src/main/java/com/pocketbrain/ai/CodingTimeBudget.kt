@@ -35,6 +35,6 @@ internal object CodingTimeBudget {
     }
 
     fun isCodeTask(question: String): Boolean =
-        Regex("(?iu)\\b(код|скрипт|программ|разработ|отлад|компиляц|реализуй|функци|класс|библиотек|code|script|software|debug|implement|programming)\\b")
+        Regex("(?iu)(код|скрипт|программ|разработ|отлад|компиляц|реализуй|функци|класс|библиотек|code|script|software|debug|implement|programming)")
             .containsMatchIn(question)
 }
