@@ -58,8 +58,8 @@ internal class GitHubRepositoryClient(context: Context) {
 
     fun saveToken(token: String) {
         val clean = token.trim()
-        require(clean.startsWith("github_pat_") || clean.startsWith("ghp_")) {
-            "Ожидается GitHub fine-grained PAT (github_pat_...) или classic PAT (ghp_...)."
+        require(clean.startsWith("github_pat_") && clean.length <= 512) {
+            "Ожидается GitHub fine-grained PAT (github_pat_...). Classic-токены не принимаются."
         }
         require(clean.length >= 20) { "GitHub token выглядит слишком коротким." }
         secrets.write(TOKEN_ID, clean)
