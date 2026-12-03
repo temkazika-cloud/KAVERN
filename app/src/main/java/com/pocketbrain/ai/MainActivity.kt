@@ -791,9 +791,16 @@ class MainActivity : Activity() {
             .setPositiveButton("ЗАПУСТИТЬ") { _, _ ->
                 val query = queryInput.text.toString().trim()
                 if (query.isBlank()) appendMessage("KAVERN", "Укажи тему исследования.")
-                else runCatching { BackgroundResearch.enqueue(this, query) }
+                else {
+                    if (android.os.Build.VERSION.SDK_INT >= 33 &&
+                        checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
+                    ) {
+                        requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 407)
+                    }
+                    runCatching { BackgroundResearch.enqueue(this, query) }
                     .onSuccess { appendMessage("KAVERN", "Фоновое исследование запущено. Отчёт будет в настройках.") }
                     .onFailure { appendMessage("Ошибка", it.message ?: "Не удалось запустить фоновый агент.") }
+                }
             }
             .setNeutralButton("ПОСЛЕДНИЙ ОТЧЁТ") { _, _ -> appendMessage("KAVERN • ФОНОВЫЙ ОТЧЁТ", BackgroundResearch.latestReport(this)) }
             .setNegativeButton("ОТМЕНА", null)
