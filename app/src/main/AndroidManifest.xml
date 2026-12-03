@@ -5,6 +5,7 @@
         <intent><action android:name="android.speech.action.RECOGNIZE_SPEECH" /></intent>
     </queries>
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <application android:allowBackup="false" android:icon="@drawable/ic_kavern_logo" android:roundIcon="@drawable/ic_kavern_logo" android:label="KAVERN" android:theme="@style/KavernTheme" android:usesCleartextTraffic="false">
         <activity android:name=".MainActivity" android:configChanges="keyboardHidden|orientation|screenSize" android:exported="true">
             <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
