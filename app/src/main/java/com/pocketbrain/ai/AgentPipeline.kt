@@ -305,7 +305,7 @@ class AgentPipeline(
             )
             val codeTaskPresent = tasks.any { it.type == "code" } ||
                 CodingTimeBudget.isCodeTask(safeQuestion) ||
-                Regex("\\\\b(код|скрипт|программ|code|script|файл|файлы)\\\\b")
+                Regex("""\b(код|скрипт|программ|code|script|файл|файлы)\b""")
                     .containsMatchIn(safeQuestion.lowercase())
             val codingDeadlineElapsed = codingBudgetStartedAt +
                 codingTimeBudgetMillis.coerceIn(60_000L, CodingTimeBudget.MAX_MILLIS)
