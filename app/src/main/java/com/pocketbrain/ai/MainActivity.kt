@@ -1741,10 +1741,14 @@ class MainActivity : Activity() {
         }
 
         val searchRequested = searchOverride ?: (onlineSearchEnabled || WebSearch.shouldSearch(question))
-        val useOnlineSearch = searchRequested && NetworkState.hasValidatedInternet(this)
+        val useOnlineSearch = searchRequested
         appendMessage("Ты", displayQuestion)
         input.setText("")
-        setBusy(true, if (useOnlineSearch) "ПОИСК ПО НЕСКОЛЬКИМ САЙТАМ…" else "ЗАПУСК АГЕНТОВ…")
+        setBusy(true, when {
+            useOnlineSearch && NetworkState.hasValidatedInternet(this) -> "ПОИСК ПО НЕСКОЛЬКИМ САЙТАМ…"
+            useOnlineSearch -> "ОЖИДАНИЕ ДОСТУПА К СЕТИ…"
+            else -> "ЗАПУСК ЛОКАЛЬНЫХ АГЕНТОВ…"
+        })
 
         val selectedDocumentName = activeDocumentName
         val selectedDocumentText = activeDocumentText
