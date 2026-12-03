@@ -68,7 +68,7 @@ internal class GitHubRepositoryClient(context: Context) {
     fun clearToken() = secrets.remove(TOKEN_ID)
 
     fun listFiles(repository: String, branch: String, directory: String = ""): List<GitHubFileEntry> {
-        val (owner, repo) = GitHubRepositoryRules.GitHubRepositoryRules.parseRepository(repository)
+        val (owner, repo) = GitHubRepositoryRules.parseRepository(repository)
         val path = GitHubRepositoryRules.validatePath(directory, allowEmpty = true)
         val suffix = if (path.isBlank()) "" else "/" + encodePath(path)
         val address = "https://api.github.com/repos/$owner/$repo/contents$suffix?ref=" +
@@ -96,7 +96,7 @@ internal class GitHubRepositoryClient(context: Context) {
 
     fun readFile(repository: String, branch: String, path: String): GitHubFileContent {
         val (owner, repo) = GitHubRepositoryRules.parseRepository(repository)
-        val safePath = GitHubRepositoryRules.GitHubRepositoryRules.validatePath(path)
+        val safePath = GitHubRepositoryRules.validatePath(path)
         val address = "https://api.github.com/repos/$owner/$repo/contents/" +
             encodePath(safePath) + "?ref=" + encode(branch.trim().ifBlank { "main" })
         val response = JSONObject(request("GET", address))
