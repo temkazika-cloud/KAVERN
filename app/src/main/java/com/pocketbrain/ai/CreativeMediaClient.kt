@@ -63,7 +63,7 @@ internal class CreativeMediaClient(context: Context) {
             val state = try {
                 requestJson("GET", statusUrl, null, "Key $key", "queue.fal.run")
             } catch (error: Exception) {
-                if (!NetworkState.hasValidatedInternet(appContext)) {
+                if (isTransientNetworkError(error)) {
                     delay(NETWORK_RETRY_MS)
                     continue
                 }
@@ -219,6 +219,12 @@ internal class CreativeMediaClient(context: Context) {
         }
     }
 
+    private fun isTransientNetworkError(error: Exception): Boolean =
+        error is java.net.SocketException ||
+            error is java.net.SocketTimeoutException ||
+            error is java.net.UnknownHostException ||
+            !NetworkState.hasValidatedInternet(appContext)
+
     private fun trustedProviderUrl(value: String, host: String): String = runCatching {
         val url = URL(value)
         if (url.protocol == "https" && url.host.equals(host, true) && url.userInfo == null) value else ""
@@ -231,7 +237,7 @@ internal class CreativeMediaClient(context: Context) {
         allowedHosts: Set<String>? = null
     ) {
         var lastError: Exception? = null
-        repeat(6) {
+        for (attempt in 0 until 6) {
             ensureNetwork()
             try {
                 val url = URL(address)
@@ -269,8 +275,8 @@ internal class CreativeMediaClient(context: Context) {
                 }
             } catch (error: Exception) {
                 lastError = error
-                if (NetworkState.hasValidatedInternet(appContext)) throw error
                 destination.delete()
+                if (!isTransientNetworkError(error)) throw error
                 delay(NETWORK_RETRY_MS)
             }
         }
