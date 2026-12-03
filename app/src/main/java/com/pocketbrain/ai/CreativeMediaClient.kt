@@ -169,7 +169,7 @@ internal class CreativeMediaClient(context: Context) {
         val library = File(viewerDir, "model-viewer-4.4.0.min.js")
         if (library.exists() && library.length() > 100_000L) return library
         ensureNetwork()
-        downloadPublicFile(MODEL_VIEWER_URL, library, 8L * 1024L * 1024L, setOf("cdn.jsdelivr.net"))
+        downloadPublicFile(MODEL_VIEWER_URL, library, 8L * 1024L * 1024L, setOf("cdnjs.cloudflare.com"))
         if (library.length() < 100_000L) throw IOException("Не удалось загрузить библиотеку 3D-просмотра.")
         return library
     }
@@ -302,7 +302,7 @@ internal class CreativeMediaClient(context: Context) {
         private const val MESHY_KEY = "meshy_media_api"
         private const val FAL_SUBMIT = "https://queue.fal.run/fal-ai/flux/schnell"
         private const val MESHY_CREATE = "https://api.meshy.ai/openapi/v2/text-to-3d"
-        private const val MODEL_VIEWER_URL = "https://cdn.jsdelivr.net/npm/@google/model-viewer@4.4.0/dist/model-viewer.min.js"
+        private const val MODEL_VIEWER_URL = "https://cdnjs.cloudflare.com/ajax/libs/model-viewer/4.4.0/model-viewer.min.js"
         private const val POLL_INTERVAL_MS = 4000L
         private const val NETWORK_RETRY_MS = 2500L
         private const val MAX_POLL_ATTEMPTS = 180
