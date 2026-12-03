@@ -35,8 +35,10 @@ internal object WebSearchRules {
                 it.groupValues[1].lowercase() to it.groupValues[3]
             }
             val classes = attributes["class"].orEmpty().lowercase()
-            val isResult = listOf("result-link", "result-title", "web-result", "ob")
-                .any { it in classes.split(Regex("\\s+")) }
+            val isResult = listOf(
+                "result-link", "result-title", "web-result", "ob",
+                "w-gl__result-title", "result__a", "result-title-a"
+            ).any { it in classes.split(Regex("\\s+")) }
             if (!isResult) return@mapNotNull null
             val rawUrl = decodeEntities(attributes["href"].orEmpty()).trim()
             val safeUrl = when {
