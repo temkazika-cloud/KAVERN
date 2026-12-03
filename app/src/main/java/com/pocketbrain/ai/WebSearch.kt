@@ -99,7 +99,7 @@ object WebSearch {
             Regex("""(?i)\b[a-z0-9-]+\.(com|org|net|io|dev|ai|gov|edu|uk|ua|de|fr|jp|ru|co)\b""")
                 .containsMatchIn(query)
 
-    private fun targetQuery(query: String): String {
+    internal fun targetQuery(query: String): String {
         if (Regex("""(?i)site:[a-z0-9.-]+""").containsMatchIn(query)) return query
         val explicitDomain = Regex("""(?i)(?:https?://|www\.)([a-z0-9.-]+\.[a-z]{2,})""")
             .find(query)?.groupValues?.get(1)
