@@ -35,6 +35,9 @@ class WebPageReaderRulesTest {
     @Test fun detectsExplicitWebSearchIntentAndSiteRequests() {
         assertTrue(WebSearch.shouldSearch("Найди свежие новости на TikTok"))
         assertTrue(WebSearch.shouldSearch("Проверь сайт GitHub"))
+        assertTrue(WebSearch.targetQuery("Найди видео в TikTok").contains("site:tiktok.com"))
+        assertTrue(WebSearch.targetQuery("Проверь developer.mozilla.org").contains("site:developer.mozilla.org"))
+        assertTrue(WebSearch.targetQuery("Найди на Hugging Face").contains("site:huggingface.co"))
         assertFalse(WebSearch.shouldSearch("Сколько будет 2 + 2?"))
     }
 }
