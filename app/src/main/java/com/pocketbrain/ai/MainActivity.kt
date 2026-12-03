@@ -571,7 +571,7 @@ class MainActivity : Activity() {
         }
         AlertDialog.Builder(this)
             .setTitle("KAVERN PHOTO")
-            .setMessage("Генерация через FAL FLUX. Используются кредиты твоего аккаунта FAL.")
+            .setMessage("Генерация через FAL FLUX расходует кредиты. Созданные файлы закрыты ACL для твоего аккаунта и удаляются с CDN через 7 дней; локальная копия остаётся в KAVERN. FAL по умолчанию может хранить запросы и результаты до 90 дней — не отправляй секретные данные.")
             .setView(prompt)
             .setPositiveButton("СОЗДАТЬ") { _, _ -> startImageGeneration(prompt.text.toString()) }
             .setNeutralButton("API KEY") { _, _ -> showCreativeKeyDialog(imageProvider = true) }
