@@ -41,6 +41,10 @@ internal class CreativeMediaClient(context: Context) {
         val cleanPrompt = SecurityKernel.validateUserInput(prompt).take(1800)
         require(cleanPrompt.isNotBlank()) { "Опиши изображение." }
         ensureNetwork()
+        val privateMediaPolicy = JSONObject()
+            .put("expiration_duration_seconds", 604800)
+            .put("initial_acl", JSONObject().put("default", "forbid").put("rules", JSONArray()))
+            .toString()
         val submitted = requestJson(
             "POST",
             FAL_SUBMIT,
@@ -51,7 +55,8 @@ internal class CreativeMediaClient(context: Context) {
                 .put("output_format", "png")
                 .toString(),
             "Key $key",
-            "queue.fal.run"
+            "queue.fal.run",
+            mapOf("X-Fal-Object-Lifecycle-Preference" to privateMediaPolicy)
         )
         val statusUrl = trustedProviderUrl(submitted.optString("status_url"), "queue.fal.run")
         val responseUrl = trustedProviderUrl(submitted.optString("response_url"), "queue.fal.run")
@@ -72,6 +77,8 @@ internal class CreativeMediaClient(context: Context) {
             }
             when (state.optString("status").uppercase()) {
                 "COMPLETED" -> {
+                    val failure = state.optString("error")
+                    if (failure.isNotBlank()) throw IOException(failure)
                     completed = requestJson("GET", responseUrl, null, "Key $key", "queue.fal.run")
                     break
                 }
@@ -86,7 +93,21 @@ internal class CreativeMediaClient(context: Context) {
         val imageUrl = images.optJSONObject(0)?.optString("url").orEmpty()
         if (imageUrl.isBlank()) throw IOException("FAL завершил задачу без ссылки на изображение.")
         val file = File(mediaDir, "image_" + requestId.replace(Regex("[^A-Za-z0-9_-]"), "_") + ".png")
-        downloadPublicFile(imageUrl, file, 30L * 1024L * 1024L)
+        val cdnToken = requestJson(
+            "POST",
+            FAL_CDN_TOKEN,
+            "{}",
+            "Key $key",
+            "rest.fal.ai"
+        ).optString("token")
+        if (cdnToken.isBlank()) throw IOException("FAL не выдал временный токен для приватного файла.")
+        downloadPublicFile(
+            imageUrl,
+            file,
+            30L * 1024L * 1024L,
+            allowedHosts = setOf("v3b.fal.media"),
+            authorization = "Bearer $cdnToken"
+        )
         return GeneratedImage(file, cleanPrompt)
     }
 
@@ -187,7 +208,8 @@ internal class CreativeMediaClient(context: Context) {
         address: String,
         body: String?,
         authorization: String,
-        expectedHost: String
+        expectedHost: String,
+        extraHeaders: Map<String, String> = emptyMap()
     ): JSONObject {
         val url = URL(address)
         require(url.protocol == "https" && url.host.equals(expectedHost, true) && url.userInfo == null) {
@@ -203,6 +225,7 @@ internal class CreativeMediaClient(context: Context) {
             connection.setRequestProperty("Authorization", authorization)
             connection.setRequestProperty("Accept", "application/json")
             connection.setRequestProperty("User-Agent", "KAVERN-Android")
+            extraHeaders.forEach { (name, value) -> connection.setRequestProperty(name, value) }
             if (body != null) {
                 connection.doOutput = true
                 connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
@@ -237,7 +260,8 @@ internal class CreativeMediaClient(context: Context) {
         address: String,
         destination: File,
         maxBytes: Long,
-        allowedHosts: Set<String>? = null
+        allowedHosts: Set<String>? = null,
+        authorization: String? = null
     ) {
         var lastError: Exception? = null
         for (attempt in 0 until 6) {
@@ -251,8 +275,9 @@ internal class CreativeMediaClient(context: Context) {
                     connection.requestMethod = "GET"
                     connection.connectTimeout = 15000
                     connection.readTimeout = 30000
-                    connection.instanceFollowRedirects = allowedHosts == null
+                    connection.instanceFollowRedirects = allowedHosts == null && authorization == null
                     connection.setRequestProperty("User-Agent", "KAVERN-Android")
+                    if (authorization != null) connection.setRequestProperty("Authorization", authorization)
                     val code = connection.responseCode
                     if (code !in 200..299) throw IOException("Загрузка файла вернула HTTP $code.")
                     val declared = connection.contentLengthLong
@@ -301,6 +326,7 @@ internal class CreativeMediaClient(context: Context) {
         private const val FAL_KEY = "fal_media_api"
         private const val MESHY_KEY = "meshy_media_api"
         private const val FAL_SUBMIT = "https://queue.fal.run/fal-ai/flux/schnell"
+        private const val FAL_CDN_TOKEN = "https://rest.fal.ai/storage/auth/token?storage_type=fal-cdn-v3"
         private const val MESHY_CREATE = "https://api.meshy.ai/openapi/v2/text-to-3d"
         private const val MODEL_VIEWER_URL = "https://cdnjs.cloudflare.com/ajax/libs/model-viewer/4.4.0/model-viewer.min.js"
         private const val POLL_INTERVAL_MS = 4000L
