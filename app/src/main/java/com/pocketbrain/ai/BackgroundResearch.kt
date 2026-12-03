@@ -17,6 +17,7 @@ import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -48,6 +49,7 @@ internal object BackgroundResearch {
 
     fun cancel(context: Context) {
         WorkManager.getInstance(context.applicationContext).cancelUniqueWork(UNIQUE_WORK)
+        BackgroundWebSearch.cancelActiveRequests()
     }
 
     fun latestReport(context: Context): String =
@@ -125,16 +127,31 @@ class BackgroundResearchWorker(context: Context, parameters: WorkerParameters) :
 
 /** Isolated network session: closing MainActivity cannot cancel this worker's requests. */
 private object BackgroundWebSearch {
+    private val activeConnections = java.util.concurrent.ConcurrentHashMap.newKeySet<HttpURLConnection>()
+
+    fun cancelActiveRequests() {
+        activeConnections.forEach { runCatching { it.disconnect() } }
+        activeConnections.clear()
+    }
+
+    private fun attempt(block: () -> List<WebSource>): List<WebSource> = try {
+        block()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        emptyList()
+    }
+
     suspend fun search(query: String, limit: Int): List<WebSource> = coroutineScope {
         val clean = AgentQualityRules.normalizeQuery(query)
         if (clean.isBlank()) return@coroutineScope emptyList()
         val count = limit.coerceIn(1, 20)
         val batches = listOf(
-            async(Dispatchers.IO) { runCatching { rss("https://www.bing.com/search?format=rss&q=" + URLEncoder.encode(clean, "UTF-8"), "Bing", count) }.getOrDefault(emptyList()) },
-            async(Dispatchers.IO) { runCatching { rss("https://news.google.com/rss/search?q=" + URLEncoder.encode(clean, "UTF-8") + "&hl=uk&gl=UA&ceid=UA:uk", "Google News", count) }.getOrDefault(emptyList()) },
-            async(Dispatchers.IO) { runCatching { html("https://lite.duckduckgo.com/lite/?q=", clean, "DuckDuckGo", count) }.getOrDefault(emptyList()) },
-            async(Dispatchers.IO) { runCatching { html("https://www.mojeek.com/search?q=", clean, "Mojeek", count) }.getOrDefault(emptyList()) },
-            async(Dispatchers.IO) { runCatching { html("https://www.startpage.com/sp/search?query=", clean, "Startpage", count) }.getOrDefault(emptyList()) }
+            async(Dispatchers.IO) { attempt { rss("https://www.bing.com/search?format=rss&q=" + URLEncoder.encode(clean, "UTF-8"), "Bing", count) } },
+            async(Dispatchers.IO) { attempt { rss("https://news.google.com/rss/search?q=" + URLEncoder.encode(clean, "UTF-8") + "&hl=uk&gl=UA&ceid=UA:uk", "Google News", count) } },
+            async(Dispatchers.IO) { attempt { html("https://lite.duckduckgo.com/lite/?q=", clean, "DuckDuckGo", count) } },
+            async(Dispatchers.IO) { attempt { html("https://www.mojeek.com/search?q=", clean, "Mojeek", count) } },
+            async(Dispatchers.IO) { attempt { html("https://www.startpage.com/sp/search?query=", clean, "Startpage", count) } }
         ).awaitAll()
         val safe = AgentQualityRules.filterSafeEvidence(batches.flatten())
         AgentQualityRules.capEvidence(
@@ -184,6 +201,7 @@ private object BackgroundWebSearch {
         val requested = URL(address)
         require(requested.protocol == "https")
         val connection = requested.openConnection() as HttpURLConnection
+        activeConnections.add(connection)
         try {
             connection.requestMethod = "GET"
             connection.connectTimeout = 8000
@@ -212,6 +230,9 @@ private object BackgroundWebSearch {
                 }
                 out.toString()
             }
-        } finally { connection.disconnect() }
+        } finally {
+            activeConnections.remove(connection)
+            connection.disconnect()
+        }
     }
 }
