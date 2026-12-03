@@ -198,7 +198,7 @@ class OnlineAgentSwarm(context: Context) {
     }
 }
 
-private class AndroidSecretStore(private val prefs: android.content.SharedPreferences) {
+internal class AndroidSecretStore(private val prefs: android.content.SharedPreferences) {
     private val alias = "offforge_online_agent_aes_v2"
     private val legacyAlias = "offforge_online_agent_aes_v1"
 
