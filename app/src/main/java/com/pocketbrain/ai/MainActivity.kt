@@ -79,6 +79,7 @@ class MainActivity : Activity() {
     private var busy = false
     private var onlineSearchEnabled = false
     private var reasoningEffort = ReasoningEffort.MEDIUM
+    private var codingTimeBudgetMillis = CodingTimeBudget.DEFAULT_MILLIS
     private var lastSuccessfulQuestion: String? = null
     private var lastSuccessfulAnswer: String? = null
     private var lastSuccessfulSearchEnabled = false
@@ -93,6 +94,9 @@ class MainActivity : Activity() {
             getSharedPreferences(PREFERENCES, MODE_PRIVATE).getString(KEY_REASONING_EFFORT, null)
         )
         engine.setReasoningEffort(reasoningEffort)
+        codingTimeBudgetMillis = getSharedPreferences(PREFERENCES, MODE_PRIVATE)
+            .getLong(KEY_CODING_TIME_BUDGET, CodingTimeBudget.DEFAULT_MILLIS)
+            .coerceIn(60_000L, CodingTimeBudget.MAX_MILLIS)
         autoSpeechEnabled = getSharedPreferences(PREFERENCES, MODE_PRIVATE)
             .getBoolean(KEY_AUTO_SPEECH, false)
         val runtimeProfile = configureRuntimeProfile()
@@ -444,6 +448,7 @@ class MainActivity : Activity() {
             "Скачать модель",
             "Веб-поиск: " + if (onlineSearchEnabled) "включён" else "выключен",
             "Усилие рассуждения",
+            "Время на разработку кода: " + CodingTimeBudget.fromMillis(codingTimeBudgetMillis).display(),
             "Плагины и онлайн-провайдеры",
             "Долговременная память",
             "Озвучивание ответов: " + if (autoSpeechEnabled) "включено" else "выключено"
@@ -460,9 +465,10 @@ class MainActivity : Activity() {
                         appendMessage("KAVERN", "Веб-поиск " + if (onlineSearchEnabled) "включён." else "выключен.")
                     }
                     4 -> showReasoningEffortPicker()
-                    5 -> showOnlineAgentSettings()
-                    6 -> showMemory()
-                    7 -> toggleAutoSpeech()
+                    5 -> showCodingTimeBudgetPicker()
+                    6 -> showOnlineAgentSettings()
+                    7 -> showMemory()
+                    8 -> toggleAutoSpeech()
                 }
             }
             .setNegativeButton("Закрыть", null)
@@ -770,6 +776,56 @@ class MainActivity : Activity() {
             .show()
     }
 
+    private fun showCodingTimeBudgetPicker() {
+        val current = CodingTimeBudget.fromMillis(codingTimeBudgetMillis)
+        val units = CodingTimeBudget.Unit.values()
+        val amountInput = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER
+            setText(current.amount.toString())
+            hint = "Например, 30"
+            selectAll()
+        }
+        val unitSpinner = android.widget.Spinner(this).apply {
+            adapter = android.widget.ArrayAdapter(
+                this@MainActivity, android.R.layout.simple_spinner_dropdown_item, units.map { it.label }
+            )
+            setSelection(units.indexOf(current.unit))
+        }
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(22), dp(8), dp(22), dp(4))
+            addView(TextView(this@MainActivity).apply {
+                text = "Сколько времени выделить на написание, улучшение и повторную проверку кода?"
+                textSize = 14f
+                setTextColor(0xFFE8E5F2.toInt())
+            })
+            addView(amountInput, LinearLayout.LayoutParams(-1, dp(54)))
+            addView(unitSpinner, LinearLayout.LayoutParams(-1, dp(52)))
+            addView(TextView(this@MainActivity).apply {
+                text = "Это максимальный бюджет, а не обязательное ожидание. Агент завершит работу раньше, если проверки примут результат; максимум 24 цикла доработки. Если Android выгрузит KAVERN, текущая сессия остановится. Допустимо от 1 минуты до 7 дней."
+                textSize = 12f
+                setTextColor(0xFFAAA4BE.toInt())
+            })
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Время на разработку")
+            .setView(content)
+            .setPositiveButton("СОХРАНИТЬ") { _, _ ->
+                val selection = CodingTimeBudget.parse(
+                    amountInput.text.toString(), units[unitSpinner.selectedItemPosition.coerceIn(units.indices)]
+                )
+                if (selection == null) {
+                    android.widget.Toast.makeText(this, "Укажи время от 1 минуты до 7 дней.", android.widget.Toast.LENGTH_LONG).show()
+                } else {
+                    codingTimeBudgetMillis = selection.durationMillis
+                    getSharedPreferences(PREFERENCES, MODE_PRIVATE).edit()
+                        .putLong(KEY_CODING_TIME_BUDGET, codingTimeBudgetMillis).apply()
+                    appendMessage("KAVERN", "Бюджет времени на разработку установлен: " + selection.display() + ".")
+                }
+            }
+            .setNegativeButton("ОТМЕНА", null)
+            .show()
+    }
     private fun showOnlineAgentSettings() {
         val configured = onlineAgents.configuredProviderIds()
         val options = OnlineAgentSwarm.providers.map { provider ->
@@ -1457,13 +1513,14 @@ class MainActivity : Activity() {
 
                 val answer = if (engine.hasModel) {
                     configureRuntimeProfile()
-                    if (engine.shouldUseStructuredReasoning(question)) {
+                    if (engine.shouldUseStructuredReasoning(question) || CodingTimeBudget.isCodeTask(question)) {
                         pipeline.run(
                             question = question,
                             onlineSearch = useOnlineSearch,
                             externalContext = externalContext,
                             documentName = selectedDocumentName,
-                            documentText = selectedDocumentText
+                            documentText = selectedDocumentText,
+                            codingTimeBudgetMillis = codingTimeBudgetMillis
                         ) { stage ->
                             if (!destroyed) status.text = stage
                         }.answer
@@ -1788,6 +1845,7 @@ class MainActivity : Activity() {
         private const val KEY_MODEL_PATH = "selected_model_path"
         private const val KEY_AUTO_SPEECH = "auto_speech_enabled"
         private const val KEY_REASONING_EFFORT = "reasoning_effort"
+        private const val KEY_CODING_TIME_BUDGET = "coding_time_budget_ms"
         private const val MAX_TRANSCRIPT_CHARS = 40 * 1024
         private const val BYTES_PER_MB = ModelCompatibilityRules.BYTES_PER_MB
     }

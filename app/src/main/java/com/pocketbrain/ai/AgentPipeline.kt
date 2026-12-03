@@ -34,8 +34,10 @@ class AgentPipeline(
         externalContext: String = "",
         documentName: String? = null,
         documentText: String? = null,
+        codingTimeBudgetMillis: Long = CodingTimeBudget.DEFAULT_MILLIS,
         onStage: (String) -> Unit = {}
     ): PipelineResult {
+        val codingBudgetStartedAt = System.nanoTime() / 1_000_000L
         val safeQuestion = SecurityKernel.validateUserInput(question)
         val safeExternalContext = SecurityKernel.boundModelOutput(
             externalContext, SecurityKernel.MAX_EXTERNAL_CONTEXT_CHARS
@@ -302,8 +304,11 @@ class AgentPipeline(
                 AgentIntelligenceRules.mergeCheckpoints(verifiedChunks, 12_000), 12_000
             )
             val codeTaskPresent = tasks.any { it.type == "code" } ||
-                Regex("\\b(код|скрипт|программ|code|script|файл|файлы)\\b")
+                CodingTimeBudget.isCodeTask(safeQuestion) ||
+                Regex("""\b(код|скрипт|программ|code|script|файл|файлы)\b""")
                     .containsMatchIn(safeQuestion.lowercase())
+            val codingDeadlineElapsed = codingBudgetStartedAt +
+                codingTimeBudgetMillis.coerceIn(60_000L, CodingTimeBudget.MAX_MILLIS)
             val draftAssessment = AgentIntelligenceRules.assessOutputCompleteness(draft, if (codeTaskPresent) 40 else 12)
             if (!draftAssessment.complete) uncertainCheckpoint = true
             val codeAuditNotes = mutableListOf<Critique>()
@@ -433,6 +438,53 @@ class AgentPipeline(
                 }
             }
 
+            if (codeTaskPresent && !incompleteRepair) {
+                var refinementRound = 0
+                while (
+                    finalCritique.verdict == "revise" &&
+                    finalCritique.instructions.isNotBlank() &&
+                    System.nanoTime() / 1_000_000L < codingDeadlineElapsed &&
+                    refinementRound < 24
+                ) {
+                    refinementRound++
+                    onStage("ДОРАБОТКА КОДА • ЦИКЛ " + refinementRound + "/24")
+                    val improved = withContext(Dispatchers.Default) {
+                        engine.generateRole(
+                            REVISION_PROMPT,
+                            "Это дополнительный цикл улучшения в пределах выделенного времени. Исправь конкретные замечания независимого аудита. Перепроверь требования, интерфейсы, типы, крайние случаи, совместимость и регрессии. Не меняй корректные части без причины. Верни полный результат. Не утверждай, что код запускался или тесты выполнялись без фактических результатов.\n" +
+                                SecurityKernel.untrustedBlock(SecurityKernel.TrustSource.DRAFT, finalAnswer, 4200) + "\n" +
+                                SecurityKernel.untrustedBlock(SecurityKernel.TrustSource.CRITIQUE, finalCritique.instructions, 1400),
+                            256
+                        )
+                    }.let { SecurityKernel.boundModelOutput(it, 12_000) }
+                    if (improved.length < (finalAnswer.length * 0.55).toInt()) {
+                        incompleteRepair = true
+                        break
+                    }
+                    finalAnswer = improved
+                    withContext(Dispatchers.IO) {
+                        database.savePipelineStep(runId, "time_budget_revision_" + refinementRound, "revision", finalAnswer)
+                    }
+                    onStage("НЕЗАВИСИМАЯ ПОВТОРНАЯ ПРОВЕРКА • ЦИКЛ " + refinementRound)
+                    val reviewText = withContext(Dispatchers.Default) {
+                        engine.generateRole(
+                            CODE_CRITIC_PROMPT,
+                            "Проведи новый независимый аудит всего исправленного результата против исходной задачи. Не повторяй старые замечания, если они устранены. Если всё корректно, верни accept; если есть конкретные дефекты, верни revise с точными инструкциями.\n" +
+                                "Исходная задача:\n" + safeQuestion + "\n" +
+                                SecurityKernel.untrustedBlock(SecurityKernel.TrustSource.DRAFT, finalAnswer, 5000),
+                            220
+                        )
+                    }
+                    finalCritique = parseCritique(reviewText)
+                    reviewVerdicts.add(finalCritique.verdict)
+                    withContext(Dispatchers.IO) {
+                        database.savePipelineStep(
+                            runId, "time_budget_audit_" + refinementRound, finalCritique.verdict,
+                            SecurityKernel.boundModelOutput(reviewText, 3000)
+                        )
+                    }
+                }
+            }
             val auditConfidence = AgentIntelligenceRules.confidenceScore(
                 reviewVerdicts + codeAuditNotes.map { it.verdict },
                 listOf(AgentIntelligenceRules.assessOutputCompleteness(finalAnswer, 1).complete)
